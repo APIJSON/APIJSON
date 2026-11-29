@@ -3504,26 +3504,44 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	}
 
 	static String restoreKingbaseProjectionLabel(SQLConfig<?, ?, ?> config, String label) {
-		if (label == null || !label.startsWith(KINGBASE_MYSQL_PROJECTION_PREFIX)
-				|| !(config instanceof AbstractSQLConfig) || config.isExplain()
-				|| !(config.isKingBaseMySQL() || config.isKingBaseSQLServer())) return label;
+		if (label == null || ! label.startsWith(KINGBASE_MYSQL_PROJECTION_PREFIX)
+				|| ! (config instanceof AbstractSQLConfig) || config.isExplain()
+				|| ! (config.isKingBaseMySQL() || config.isKingBaseSQLServer())) {
+			return label;
+		}
+		
 		AbstractSQLConfig<?, ?, ?> sqlConfig = (AbstractSQLConfig<?, ?, ?>) config;
 		Map<String, String> labels = sqlConfig.kingbaseProjectionLabels;
-		if (labels != null && labels.containsKey(label)) return labels.get(label);
+		if (labels != null && labels.containsKey(label)) {
+			return labels.get(label);
+		}
+		
 		// A derived table or a JOIN wildcard can forward the generated SQL alias.
 		Subquery<?, ?, ?> source = config.getFrom();
 		if (source != null) {
 			String restored = restoreKingbaseProjectionLabel(source.gainConfig(), label);
-			if (!label.equals(restored)) return restored;
+			if (! label.equals(restored)) {
+				return restored;
+			}
 		}
+		
 		List<? extends Join<?, ?, ?>> joins = config.getJoinList();
 		if (joins != null) for (Join<?, ?, ?> join : joins) {
-			if (join == null || join.isAppJoin()) continue;
+			if (join == null || join.isAppJoin()) {
+				continue;
+			}
+			
 			String restored = restoreKingbaseProjectionLabel(join.getOnConfig(), label);
-			if (!label.equals(restored)) return restored;
+			if (! label.equals(restored)) {
+				return restored;
+			}
+			
 			restored = restoreKingbaseProjectionLabel(join.getJoinConfig(), label);
-			if (!label.equals(restored)) return restored;
+			if (! label.equals(restored)) {
+				return restored;
+			}
 		}
+		
 		return label;
 	}
 
@@ -3540,10 +3558,14 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			char ch = sql.charAt(i);
 			if (quote != 0) {
 				label.append(ch);
-				if (ch == '\\' && i + 1 < sql.length()) label.append(sql.charAt(++i));
-				else if (ch == quote) {
-					if (i + 1 < sql.length() && sql.charAt(i + 1) == quote) label.append(sql.charAt(++i));
-					else quote = 0;
+				if (ch == '\\' && i + 1 < sql.length()) {
+					label.append(sql.charAt(++i));
+				} else if (ch == quote) {
+					if (i + 1 < sql.length() && sql.charAt(i + 1) == quote) {
+						label.append(sql.charAt(++i));
+					} else {
+						quote = 0;
+					}
 				}
 				continue;
 			}
@@ -3552,10 +3574,15 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				label.append(ch);
 				continue;
 			}
+			
 			Object value = getPreparedValueList().get(parameter++);
-			if (value == null || value instanceof Number) label.append(value);
-			else label.append('\'').append(value.toString().replace("\\", "\\\\").replace("'", "\\'")).append('\'');
+			if (value == null || value instanceof Number) {
+				label.append(value);
+			} else {
+				label.append('\'').append(value.toString().replace("\\", "\\\\").replace("'", "\\'")).append('\'');
+			}
 		}
+		
 		return label.toString();
 	}
 
