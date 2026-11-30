@@ -1221,9 +1221,14 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 			return resultValue;
 		}
 
-		// Exact identity wins, regardless of the order of numeric-looking strings.
+		// 优先在整个候选列表中查找精确匹配，避免先遇到的数值等价项提前返回。
 		for (Object targetValue : targetValueList) {
-			if (Objects.equals(resultValue, targetValue) || isEquivalentKingbaseMySQLAppJoinValue(resultValue, targetValue)) {
+			if (Objects.equals(resultValue, targetValue)) {
+				return targetValue;
+			}
+		}
+		for (Object targetValue : targetValueList) {
+			if (isEquivalentKingbaseMySQLAppJoinValue(resultValue, targetValue)) {
 				return targetValue;
 			}
 		}

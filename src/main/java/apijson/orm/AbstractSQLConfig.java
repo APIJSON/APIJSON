@@ -2687,8 +2687,13 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				SQLConfig<T, M, L> ocfg = join.getOnConfig();
 				// Only the detected Kingbase modes inherit the vice-table order here.
 				// Native databases and legacy KINGBASE retain the original ordering rules.
-				SQLConfig<T, M, L> cfg = (ocfg != null && StringUtil.isNotEmpty(ocfg.getOrder(), true))
-					&& (isKingBaseCompatibilityMode || join.isLeftOrRightJoin()) ? ocfg : join.getJoinConfig();
+				SQLConfig<T, M, L> cfg;
+				if (isKingBaseCompatibilityMode) {
+					cfg = ocfg != null && StringUtil.isNotEmpty(ocfg.getOrder(), true) ? ocfg : join.getJoinConfig();
+				} else {
+					// 空字符串也是有效的排序配置，表示不继承子表排序。
+					cfg = ((ocfg != null && ocfg.getOrder() != null) || join.isLeftOrRightJoin()) ? ocfg : join.getJoinConfig();
+				}
 
 				if (cfg != null) {
 					cfg.setMain(false).setKeyPrefix(true);
@@ -3447,7 +3452,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	 */
 	protected String gainKingbaseMySQLAggregateResponseAlias(String key, String function,
 			String origin, String suffix, String alias, boolean allowAlias) {
-		if (! (allowAlias && KEY_COLUMN.equals(key) || isKingBaseMySQL())) {
+		if (! (allowAlias && KEY_COLUMN.equals(key) && isKingBaseMySQL())) {
 			return alias;
 		}
 		
