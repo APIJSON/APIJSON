@@ -6252,7 +6252,8 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 		String columns = gainColumnString();
 
-		if (isPostgreSQL(database) || isSQLite(database) || isCockroachDB(database) || isTimescaleDB(database)) {
+		if (isPostgreSQL(database) || isSQLite(database) || isCockroachDB(database) || isTimescaleDB(database)
+				|| isKingBaseOracle(database) || isKingBaseSQLServer(database)) {
 			if (StringUtil.isEmpty(key)) {
 				key = q + getIdKey() + q;
 			}

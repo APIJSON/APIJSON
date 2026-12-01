@@ -265,7 +265,7 @@ public class KingbaseCompatibilityTest {
 		return callback(null);
 	}
 
-	private AbstractSQLConfig.SimpleCallback<Long, Map<String, Object>, List<Object>> callback(String detectedDialect) {
+	AbstractSQLConfig.SimpleCallback<Long, Map<String, Object>, List<Object>> callback(String detectedDialect) {
 		return new AbstractSQLConfig.SimpleCallback<Long, Map<String, Object>, List<Object>>() {
 			@Override
 			public SQLConfig<Long, Map<String, Object>, List<Object>> getSQLConfig(
