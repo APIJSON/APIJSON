@@ -6,7 +6,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
-/** Optional read-only server contracts. No schema, data or extensions are changed. */
+/** Optional server contracts. Metadata fixtures use transaction-scoped DDL and roll back. */
 public class KingbaseSemanticsLiveTest {
 	private Connection connect(String prefix) throws SQLException {
 		String url = System.getenv(prefix + "_URL");
@@ -31,6 +31,68 @@ public class KingbaseSemanticsLiveTest {
 			connection.close();
 			throw e;
 		}
+	}
+
+	@Test
+	public void oracleColumnCommentFilterReturnsMatchingNames() throws Exception {
+		checkColumnComments("KINGBASE_ORACLE");
+	}
+
+	@Test
+	public void sqlServerColumnCommentFilterReturnsMatchingNames() throws Exception {
+		checkColumnComments("KINGBASE_SQLSERVER");
+	}
+
+	private void checkColumnComments(String mode) throws Exception {
+		KingbaseCompatibilityTest.installJsonParser();
+		String schema = "kb_comment_" + UUID.randomUUID().toString().replace("-", "");
+		String other = schema + "_b";
+		// A dot and mixed case must be treated as part of the table identifier.
+		String table = "Review.Columns";
+		try (Connection connection = connect(mode)) {
+			connection.setAutoCommit(false);
+			try (Statement ddl = connection.createStatement()) {
+				for (String namespace : Arrays.asList(schema, other)) {
+					String relation = "\"" + namespace + "\".\"" + table + "\"";
+					ddl.execute("CREATE SCHEMA \"" + namespace + "\"");
+					ddl.execute("CREATE TABLE " + relation + " (\"a\" INT, \"b\" INT, \"c\" INT)");
+					ddl.execute("COMMENT ON COLUMN " + relation + ".\"a\" IS 'ab'");
+					String commented = namespace.equals(schema) ? "b" : "c";
+					ddl.execute("COMMENT ON COLUMN " + relation + ".\"" + commented + "\" IS 'abcd'");
+				}
+				assertEquals(Arrays.asList("a", "b", "c"), columnNames(connection, mode, schema, table, null, null));
+				assertEquals(Collections.singletonList("b"), columnNames(connection, mode, schema, table, 2, null));
+				assertEquals(Collections.emptyList(), columnNames(connection, mode, schema, table, 4, null));
+				assertEquals(Collections.emptyList(), columnNames(connection, mode, schema, table, 2, "a"));
+				assertEquals(Collections.singletonList("c"), columnNames(connection, mode, other, table, 2, "c"));
+			} finally {
+				connection.rollback();
+			}
+		}
+	}
+
+	private List<String> columnNames(Connection connection, String mode, String schema, String table,
+			Integer threshold, String column) throws Exception {
+		Map<String, Object> request = new LinkedHashMap<>();
+		request.put("@database", SQLConfig.DATABASE_KINGBASE_AUTO);
+		request.put("@column", "column_name");
+		request.put("@order", "ordinal_position+");
+		request.put("table_schema", schema);
+		request.put("table_name", table);
+		if (threshold != null) request.put("column_comment[>", threshold);
+		if (column != null) request.put("column_name", column);
+		SQLConfig<Long, Map<String, Object>, List<Object>> config = AbstractSQLConfig.newSQLConfig(
+				apijson.RequestMethod.GET, "Column", null, request, null, false,
+				new KingbaseCompatibilityTest().callback(mode));
+		List<String> names = new ArrayList<>();
+		try (PreparedStatement statement = connection.prepareStatement(config.gainSQL(true))) {
+			int index = 1;
+			for (Object value : config.getPreparedValueList()) statement.setObject(index++, value);
+			try (ResultSet rows = statement.executeQuery()) {
+				while (rows.next()) names.add(rows.getString(1));
+			}
+		}
+		return names;
 	}
 
 	private Object scalar(Connection connection, String sql, List<Object> arguments)

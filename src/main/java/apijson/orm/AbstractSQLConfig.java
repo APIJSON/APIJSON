@@ -5108,7 +5108,8 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 	public String gainKey(@NotNull String key) {
 		String lenFun = "";
-		if (key.endsWith("[")) {
+		boolean keyIsLength = key.endsWith("[");
+		if (keyIsLength) {
 			lenFun = isSQLServer() || isKingBaseSQLServer() ? "datalength" : "length";
 			key = key.substring(0, key.length() - 1);
 		}
@@ -5130,7 +5131,15 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		}
 
 		String sqlKey;
-		if (expression == null) {
+		if (expression == null && keyIsLength && "column_comment".equalsIgnoreCase(key)
+				&& Column.TAG.equals(getTable()) && (isKingBaseOracle() || isKingBaseSQLServer())) {
+			// information_schema.columns.ordinal_position is the catalog attribute number.
+			// Quote schema and relation separately, including names that contain dots or mixed case.
+			sqlKey = "pg_catalog.col_description(pg_catalog.to_regclass(pg_catalog.format('%I.%I', "
+					+ gainSQLKey("table_schema") + ", " + gainSQLKey("table_name") + ")), CAST("
+					+ gainSQLKey("ordinal_position") + " AS integer))";
+		}
+		else if (expression == null) {
 			sqlKey = gainSQLKey(key);
 		}
 		else {
@@ -7449,16 +7458,6 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 				Map<String, Object> tableContent = new LinkedHashMap<String, Object>();
 				for (String key : set) {
-					// Kingbase exposes PostgreSQL-style column comments through pg_attribute/
-					// col_description rather than information_schema.columns. APIAuto uses this
-					// length predicate only as a metadata pre-filter; applying it to columns
-					// would reference a field that does not exist.
-					if ((config.isKingBaseSQLServer() || config.isKingBaseOracle())
-							&& Column.TAG.equals(config.getTable())
-							&& key.regionMatches(true, 0, "column_comment[", 0, "column_comment[".length())) {
-						continue;
-					}
-
 					Object value = request.get(key);
 					if (ignoreEmptyOrBlankStr && value instanceof String && StringUtil.isEmpty(value, ignoreBlankStr)) {
 						continue;

@@ -849,7 +849,7 @@ public class KingbaseCompatibilityTest {
 	}
 
 	@Test
-	public void ignoresUnavailableColumnCommentMetadataFilterForKingbaseSQLServerAndOracle()
+	public void preservesColumnCommentMetadataFilterForKingbaseSQLServerAndOracle()
 			throws Exception {
 		for (String database :
 				Arrays.asList(
@@ -865,11 +865,24 @@ public class KingbaseCompatibilityTest {
 					AbstractSQLConfig.newSQLConfig(
 							RequestMethod.GET, "Column", null, request, null, false, callback(database));
 			config.setCount(50);
-			String sql = config.gainSQL(false);
+			String sql = config.gainSQL(true);
 
-			assertTrue(sql, sql.contains("\"table_name\" = 'Moment'"));
-			assertFalse(sql, sql.toLowerCase().contains("column_comment"));
+			assertTrue(sql, sql.contains("\"table_name\" = ?"));
+			String function = SQLConfig.DATABASE_KINGBASE_SQLSERVER.equals(database) ? "datalength" : "length";
+			assertTrue(sql, sql.contains(function + "(pg_catalog.col_description("));
+			assertTrue(sql, sql.contains("AS integer))) > ?"));
+			assertEquals(Arrays.asList("Moment", 2), config.getPreparedValueList());
 		}
+	}
+
+	@Test
+	public void columnCommentLengthKeepsOrdinaryColumnsAndNativeDialects() {
+		assertEquals("length(`column_comment`)",
+				config(SQLConfig.DATABASE_KINGBASE_MYSQL, "Column").gainKey("column_comment["));
+		assertEquals("length(\"column_comment\")",
+				config(SQLConfig.DATABASE_ORACLE, "Column").gainKey("column_comment["));
+		assertEquals("datalength(\"column_comment\")",
+				config(SQLConfig.DATABASE_KINGBASE_SQLSERVER, "User").gainKey("column_comment["));
 	}
 
 	@Test
