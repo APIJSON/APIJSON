@@ -5138,6 +5138,10 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			sqlKey = "pg_catalog.col_description(pg_catalog.to_regclass(pg_catalog.format('%I.%I', "
 					+ gainSQLKey("table_schema") + ", " + gainSQLKey("table_name") + ")), CAST("
 					+ gainSQLKey("ordinal_position") + " AS integer))";
+			if (isKingBaseSQLServer()) {
+				// Catalog comments are text. octet_length preserves byte semantics and returns int4.
+				lenFun = "pg_catalog.octet_length";
+			}
 		}
 		else if (expression == null) {
 			sqlKey = gainSQLKey(key);

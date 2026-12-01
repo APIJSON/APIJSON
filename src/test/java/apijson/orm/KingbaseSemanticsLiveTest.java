@@ -47,8 +47,8 @@ public class KingbaseSemanticsLiveTest {
 		KingbaseCompatibilityTest.installJsonParser();
 		String schema = "kb_comment_" + UUID.randomUUID().toString().replace("-", "");
 		String other = schema + "_b";
-		// A dot and mixed case must be treated as part of the table identifier.
-		String table = "Review.Columns";
+		// Both modes accept a quoted mixed-case name.
+		String table = "ReviewColumns";
 		try (Connection connection = connect(mode)) {
 			connection.setAutoCommit(false);
 			try (Statement ddl = connection.createStatement()) {

@@ -868,7 +868,7 @@ public class KingbaseCompatibilityTest {
 			String sql = config.gainSQL(true);
 
 			assertTrue(sql, sql.contains("\"table_name\" = ?"));
-			String function = SQLConfig.DATABASE_KINGBASE_SQLSERVER.equals(database) ? "datalength" : "length";
+			String function = SQLConfig.DATABASE_KINGBASE_SQLSERVER.equals(database) ? "pg_catalog.octet_length" : "length";
 			assertTrue(sql, sql.contains(function + "(pg_catalog.col_description("));
 			assertTrue(sql, sql.contains("AS integer))) > ?"));
 			assertEquals(Arrays.asList("Moment", 2), config.getPreparedValueList());
