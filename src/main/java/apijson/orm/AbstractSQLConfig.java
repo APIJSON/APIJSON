@@ -5133,13 +5133,13 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		String sqlKey;
 		if (expression == null && keyIsLength && "column_comment".equalsIgnoreCase(key)
 				&& Column.TAG.equals(getTable()) && (isKingBaseOracle() || isKingBaseSQLServer())) {
-			// information_schema.columns.ordinal_position is the catalog attribute number.
-			// Quote schema and relation separately, including names that contain dots or mixed case.
+			// 用当前列的 ordinal_position 作为列号，读取该列的注释。
+			// 分别引用模式名和表名，保留标识符的大小写和名称内的点号。
 			sqlKey = "pg_catalog.col_description(pg_catalog.to_regclass(pg_catalog.format('%I.%I', "
 					+ gainSQLKey("table_schema") + ", " + gainSQLKey("table_name") + ")), CAST("
 					+ gainSQLKey("ordinal_position") + " AS integer))";
 			if (isKingBaseSQLServer()) {
-				// Catalog comments are text. octet_length preserves byte semantics and returns int4.
+				// SQL Server 兼容模式按字节计算注释长度；octet_length 返回 int4，可直接与整数阈值比较。
 				lenFun = "pg_catalog.octet_length";
 			}
 		}

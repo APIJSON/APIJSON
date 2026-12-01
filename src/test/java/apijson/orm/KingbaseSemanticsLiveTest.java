@@ -1,12 +1,14 @@
 package apijson.orm;
 
+import apijson.JSON;
+import apijson.JSONParser;
 import java.sql.*;
 import java.util.*;
 import org.junit.Test;
 import static org.junit.Assert.*;
 import static org.junit.Assume.assumeTrue;
 
-/** Optional server contracts. Metadata fixtures use transaction-scoped DDL and roll back. */
+/** 可选的真库测试。列注释用例在事务内创建模式和表，结束时回滚。 */
 public class KingbaseSemanticsLiveTest {
 	static Connection connect(String prefix) throws SQLException {
 		String url = System.getenv(prefix + "_URL");
@@ -44,14 +46,15 @@ public class KingbaseSemanticsLiveTest {
 	}
 
 	private void checkColumnComments(String mode) throws Exception {
-		KingbaseCompatibilityTest.installJsonParser();
 		String schema = "kb_comment_" + UUID.randomUUID().toString().replace("-", "");
 		String other = schema + "_b";
-		// Both modes accept a quoted mixed-case name.
+		// 在两个模式中创建同名表，并给不同的列加注释，检查查询是否取到了其他模式的注释。
 		String table = "ReviewColumns";
 		try (Connection connection = connect(mode)) {
 			connection.setAutoCommit(false);
+			JSONParser<? extends Map<String, Object>, ? extends List<Object>> previousParser = JSON.DEFAULT_JSON_PARSER;
 			try (Statement ddl = connection.createStatement()) {
+				KingbaseCompatibilityTest.installJsonParser();
 				for (String namespace : Arrays.asList(schema, other)) {
 					String relation = "\"" + namespace + "\".\"" + table + "\"";
 					ddl.execute("CREATE SCHEMA \"" + namespace + "\"");
@@ -66,6 +69,7 @@ public class KingbaseSemanticsLiveTest {
 				assertEquals(Collections.emptyList(), columnNames(connection, mode, schema, table, 2, "a"));
 				assertEquals(Collections.singletonList("c"), columnNames(connection, mode, other, table, 2, "c"));
 			} finally {
+				JSON.DEFAULT_JSON_PARSER = previousParser;
 				connection.rollback();
 			}
 		}

@@ -1,5 +1,7 @@
 package apijson.orm;
 
+import apijson.JSON;
+import apijson.JSONParser;
 import apijson.RequestMethod;
 import java.sql.*;
 import java.util.*;
@@ -13,6 +15,7 @@ public class KingbaseUpsertTest {
     private static final String TABLE = "kb_review_upsert";
     private final String mode;
     private Object previous;
+    private JSONParser<? extends Map<String, Object>, ? extends List<Object>> previousParser;
 
     @Parameterized.Parameters(name = "{0}")
     public static List<String> modes() {
@@ -24,6 +27,7 @@ public class KingbaseUpsertTest {
     }
 
     @Before public void configureTable() {
+        previousParser = JSON.DEFAULT_JSON_PARSER;
         KingbaseCompatibilityTest.installJsonParser();
         String assignment = mysql() ? "v = VALUES(v)" : "v = excluded.v";
         previous = AbstractSQLConfig.UPSERT_TABLE_MAP.put(TABLE,
@@ -31,6 +35,7 @@ public class KingbaseUpsertTest {
     }
 
     @After public void restoreTable() {
+        JSON.DEFAULT_JSON_PARSER = previousParser;
         if (previous == null) AbstractSQLConfig.UPSERT_TABLE_MAP.remove(TABLE);
         else AbstractSQLConfig.UPSERT_TABLE_MAP.put(TABLE, previous);
     }
