@@ -8,7 +8,7 @@ import static org.junit.Assume.assumeTrue;
 
 /** Optional server contracts. Metadata fixtures use transaction-scoped DDL and roll back. */
 public class KingbaseSemanticsLiveTest {
-	private Connection connect(String prefix) throws SQLException {
+	static Connection connect(String prefix) throws SQLException {
 		String url = System.getenv(prefix + "_URL");
 		assumeTrue(
 				"Set " + prefix + "_URL to run server contracts",
