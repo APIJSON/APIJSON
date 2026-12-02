@@ -194,7 +194,7 @@ public class KingbaseCompatibilityTest {
 
 	@Test
 	@SuppressWarnings("unchecked")
-	public void kingbaseSqlServerVerifiesJoinedAndCachedRowsBeforeExecution() throws Exception {
+	public void verifiesAccessForMainJoinAndCacheConfigsInOrder() throws Exception {
 		for (String database : Arrays.asList("KINGBASE_SQLSERVER", "SQLSERVER", "KINGBASE_MYSQL", "KINGBASE_ORACLE")) {
 			SQLConfig<Long, Map<String, Object>, List<Object>> main = config(database, "Moment").setRole("OWNER");
 			SQLConfig<Long, Map<String, Object>, List<Object>> child = config(database, "Comment");
@@ -220,12 +220,9 @@ public class KingbaseCompatibilityTest {
 			};
 			parser.setNeedVerifyRole(true).setGlobalRole("OWNER");
 			parser.onVerifyRole(main);
-			assertEquals(database, "KINGBASE_SQLSERVER".equals(database)
-					? Arrays.asList(main, child, cache) : Collections.singletonList(main), verified);
-			if ("KINGBASE_SQLSERVER".equals(database)) {
-				assertEquals("OWNER", child.getRole());
-				assertEquals("OWNER", cache.getRole());
-			}
+			assertEquals(database, Arrays.asList(main, child, cache), verified);
+			assertEquals(database, "OWNER", child.getRole());
+			assertEquals(database, "OWNER", cache.getRole());
 		}
 	}
 

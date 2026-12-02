@@ -47,10 +47,12 @@ public class KingbaseJoinJsonRegressionTest {
         }
     }
 
-    @Test public void nativeAndLegacyJoinsKeepTheirOriginalRequestCopyRules() throws Exception {
+    @Test public void nativeAndLegacyKingbaseJoinsCopyTheChildTableJsonDeclaration() throws Exception {
         for (String database : Arrays.asList("MYSQL","ORACLE","POSTGRESQL","SQLSERVER","KINGBASE")) {
-            assertFalse(joins(database,null,null).get(0).getRequest().containsKey("@json"));
-            assertFalse(joins("KINGBASE_AUTO",null,database).get(0).getRequest().containsKey("@json"));
+            assertEquals("global database " + database, "payload",
+                    joins(database, null, null).get(0).getRequest().get("@json"));
+            assertEquals("child table database " + database, "payload",
+                    joins("KINGBASE_AUTO", null, database).get(0).getRequest().get("@json"));
         }
     }
 }

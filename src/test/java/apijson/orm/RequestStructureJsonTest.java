@@ -35,7 +35,7 @@ public class RequestStructureJsonTest {
 	}
 
 	@Test
-	public void readsCachedClobRulesAndPreservesObjectRules() throws Exception {
+	public void parsesCachedStringRulesAndReturnsExistingMapsByReference() throws Exception {
 		KingbaseCompatibilityTest.installJsonParser();
 		String tag = "__cached_json_clob_regression__";
 		String key = AbstractVerifier.getCacheKeyForRequest("GETS", tag);
@@ -49,11 +49,9 @@ public class RequestStructureJsonTest {
 			TestParser parser = new TestParser();
 			assertEquals(
 					Boolean.TRUE, parser.getStructure("Request", "GETS", tag, 1).get("enabled"));
-			// Native string-backed rules retain the upstream contract in this adaptation.
 			for (String database : Arrays.asList("MYSQL", "ORACLE", "SQLSERVER", "KINGBASE")) {
-				assertThrows(
-						ClassCastException.class,
-						() -> new TestParser(database).getStructure("Request", "GETS", tag, 1));
+				Map<String, Object> structure = new TestParser(database).getStructure("Request", "GETS", tag, 1);
+				assertEquals(database, Boolean.TRUE, structure.get("enabled"));
 			}
 			Map<String, Object> rule = new LinkedHashMap<>();
 			rule.put("enabled", true);
