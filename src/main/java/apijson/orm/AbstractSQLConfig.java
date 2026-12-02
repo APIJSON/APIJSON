@@ -2024,8 +2024,6 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		String sqlFunction = gainSQLFunction(function);
 		boolean isFunEq = function.equalsIgnoreCase(sqlFunction);
 
-		String original = sqlFunction + "(" + (distinct ? PREFIX_DISTINCT : "") + StringUtil.get(args) + ")" + suffix;
-
 		if (isFunEq) {
 			if (argLen == 1 && ! distinct) {
 				if ("json_length".equalsIgnoreCase(function) && isKingBaseSQLServer()) {
@@ -2085,6 +2083,8 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			}
 		}
 		
+		String original = sqlFunction + "(" + (distinct ? PREFIX_DISTINCT : "") + StringUtil.get(args) + ")" + suffix;
+
 		if (distinct || argLen != 2) {
 			return original;
 		}
@@ -2117,14 +2117,14 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				return original;
 			}
 			
-			values.remove(last);
+			parameters.remove(last);
 			interval = "INTERVAL '" + lastVal + " " + unit + "'";
 		}
 		else {
 			interval = "INTERVAL '" + amount.replace("'", "") + " " + unit + "'";
 		}
 		
-		return sqlFunction + "(" + firstArg + ", " + interval + ")" + suffix;
+		return sqlFunction + "(" + firstArg + "," + interval + ")" + suffix;
 	}
 
 	/**
