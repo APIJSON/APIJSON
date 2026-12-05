@@ -54,6 +54,9 @@ public enum RequestMethod {
 	CRUD;
 	
 	public static final RequestMethod[] ALL = new RequestMethod[]{ GET, HEAD, GETS, HEADS, POST, PUT, DELETE, CRUD };
+	public static final String[] ALL_NAMES = new String[]{
+			GET.name(), HEAD.name(), GETS.name(), HEADS.name(), POST.name(), PUT.name(), DELETE.name(), CRUD.name()
+	};
 	public static final List<String> ALL_NAME_LIST = Arrays.asList(
 			GET.name(), HEAD.name(), GETS.name(), HEADS.name(), POST.name(), PUT.name(), DELETE.name(), CRUD.name()
 	);

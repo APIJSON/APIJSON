@@ -473,7 +473,7 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 		}
 
 		int version2 = row.get(KEY_VERSION) != null ? Integer.parseInt(row.get(KEY_VERSION).toString()) : 0;
-		if (version2 < version) {
+		if (version2 > 0 && version2 < version) {
 			throw new UnsupportedOperationException("不允许 " + KEY_VERSION + " = " + version2 + " 的请求调用 " + fb.getMethod() + " ! 必须满足 " + KEY_VERSION + " >= " + version + " !");
 		}
 
