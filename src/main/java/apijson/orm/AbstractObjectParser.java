@@ -1105,7 +1105,19 @@ public abstract class AbstractObjectParser<T, M extends Map<String, Object>, L e
 
         boolean isProcedure = key.startsWith("@");
 		if (isProcedure) {
+			if (AbstractFunctionParser.ENABLE_REMOTE_FUNCTION == false) {
+				throw new UnsupportedOperationException("AbstractFunctionParser.ENABLE_REMOTE_FUNCTION" +
+						" == false 时不支持存储过程！如需支持则设置 AbstractFunctionParser.ENABLE_REMOTE_FUNCTION = true ！");
+			}
+
 			FunctionBean fb = AbstractFunctionParser.parseFunction(value, currentObject, true, containRaw);
+
+			Map<String, Object> row = AbstractFunctionParser.verifyFunction(
+					parser.getVersion(), parser.getMethod(), parser.getTag(), parser.getGlobalRole(), currentObject, fb
+			);
+			if (row == null) {
+				throw new UnsupportedOperationException("不允许调用存储过程 " + fb.getMethod() + " !");
+			}
 
 			SQLConfig<T, M, L> config = newSQLConfig(true);
             String sch = fb.getSchema();

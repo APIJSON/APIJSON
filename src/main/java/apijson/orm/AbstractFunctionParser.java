@@ -6,6 +6,7 @@ This source code is licensed under the Apache License Version 2.0.*/
 package apijson.orm;
 
 import apijson.*;
+import apijson.JSONRequest;
 import apijson.orm.exception.UnsupportedDataTypeException;
 import apijson.orm.script.ScriptExecutor;
 
@@ -15,6 +16,10 @@ import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.*;
 
+import static apijson.JSONMap.KEY_METHOD;
+import static apijson.JSONMap.KEY_ROLE;
+import static apijson.JSONRequest.KEY_TAG;
+import static apijson.JSONRequest.KEY_VERSION;
 import static apijson.orm.AbstractSQLConfig.PATTERN_SCHEMA;
 
 /**可远程调用的函数类
@@ -23,14 +28,18 @@ import static apijson.orm.AbstractSQLConfig.PATTERN_SCHEMA;
 public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L extends List<Object>>
 		implements FunctionParser<T, M, L> {
     private static final String TAG = "AbstractFunctionParser";
+	public static final String KEY_LANGUAGE = "language";
 
-    /**是否解析参数 key 的对应的值，不用手动编码 curObj.getString(key)
+	/**是否解析参数 key 的对应的值，不用手动编码 curObj.getString(key)
      */
     public static boolean IS_PARSE_ARG_VALUE = false;
 
     /**开启支持远程函数
      */
     public static boolean ENABLE_REMOTE_FUNCTION = true;
+	/**开启支持存储过程
+	 */
+	public static boolean ENABLE_PROCEDURE_FUNCTION = true;
     /**开启支持远程函数中的 JavaScript/Python/Lua/PHP 等脚本形式。
 	 * JDK 8~13 可用自带 Nashorn 这个 js 引擎，注意配置 ClassFilter 防脚本注入攻击；
 	 * 其它语言及 JDK 14+ 都必须依赖外部脚本引擎，注意按对应引擎说明方式防脚本注入攻击，最好是沙箱环境。
@@ -407,43 +416,18 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 
 		FunctionBean fb = parseFunction(function, current, false, containRaw);
 
-		Map<String, Object> row = FUNCTION_MAP.get(fb.getMethod()); //FIXME  fb.getSchema() + "." + fb.getMethod()
-		if (row == null) {
-			throw new UnsupportedOperationException("不允许调用远程函数 " + fb.getMethod() + " !");
-		}
+		Parser<T, M, L> prsr = parser.getParser();
+		String role = prsr == null ? null : prsr.getGlobalRole(); // FIXME 后续可能在 []: { "@role": "OWNER" }，需要 prsr.getRole(current) ?
 
-        String language = (String) row.get("language");
-        String lang = "java".equalsIgnoreCase(language) ? null : language;
-
-        if (ENABLE_SCRIPT_FUNCTION == false && lang != null) {
-            throw new UnsupportedOperationException("language = " + language + " 不合法！AbstractFunctionParser.ENABLE_SCRIPT_FUNCTION" +
-                    " == false 时不支持远程函数中的脚本形式！如需支持则设置 AbstractFunctionParser.ENABLE_SCRIPT_FUNCTION = true ！");
-        }
-
-		if (lang != null && SCRIPT_EXECUTOR_MAP.get(lang) == null) {
-			throw new ClassNotFoundException("找不到脚本语言 " + lang + " 对应的执行引擎！请先依赖相关库并在后端 APIJSONFunctionParser<T, M, L> 中注册！");
-		}
-
-		int version = row.get("version") != null ? Integer.parseInt(row.get("version").toString()) : 0;
-		if (parser.getVersion() < version) {
-			throw new UnsupportedOperationException("不允许 version = " + parser.getVersion() + " 的请求调用远程函数 " + fb.getMethod() + " ! 必须满足 version >= " + version + " !");
-		}
-		String tag = (String) row.get("tag");  // TODO 改为 tags，类似 methods 支持多个 tag。或者干脆不要？因为目前非开放请求全都只能后端指定
-		if (tag != null && tag.equals(parser.getTag()) == false) {
-			throw new UnsupportedOperationException("不允许 tag = " + parser.getTag() + " 的请求调用远程函数 " + fb.getMethod() + " ! 必须满足 tag = " + tag + " !");
-		}
-		String[] methods = StringUtil.split((String) row.get("methods"));
-		List<String> ml = methods == null || methods.length <= 0 ? null : Arrays.asList(methods);
-		if (ml != null && ml.contains(parser.getMethod().toString()) == false) {
-			throw new UnsupportedOperationException("不允许 method = " + parser.getMethod() + " 的请求调用远程函数 " + fb.getMethod() + " ! 必须满足 method 在 " + Arrays.toString(methods) + "内 !");
-		}
+		Map<String, Object> row = verifyFunction(parser.getVersion(), parser.getMethod(), parser.getTag(), role, current, fb);
+		String lang = row == null ? null : (String) row.get(KEY_LANGUAGE);
 
 		try {
             return invoke(parser, fb.getMethod(), fb.getTypes(), fb.getValues(), (String) row.get("returnType"), current, SCRIPT_EXECUTOR_MAP.get(lang));
 		}
         catch (Exception e) {
 			if (e instanceof NoSuchMethodException) {
-				throw new IllegalArgumentException("字符 " + function + " 对应的远程函数 " + getFunction(fb.getMethod(), fb.getKeys())
+				throw new IllegalArgumentException("字符 " + function + " 对应的 " + getFunction(fb.getMethod(), fb.getKeys())
                         + " 不在后端 " + parser.getClass().getName() + " 内，也不在父类中！如果需要则先新增对应方法！"
 						+ "\n请检查函数名和参数数量是否与已定义的函数一致！"
 						+ "\n且必须为 function(key0,key1,...) 这种单函数格式！"
@@ -462,6 +446,64 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 			throw e;
 		}
 
+	}
+
+	public static <T, M extends Map<String, Object>, L extends List<Object>> Map<String, Object> verifyFunction(
+			int version, RequestMethod method, String tag, String role, @NotNull Map<String, Object> current, FunctionBean fb) throws ClassNotFoundException {
+		Map<String, Object> row = FUNCTION_MAP.get(fb.getMethod()); //FIXME  fb.getSchema() + "." + fb.getMethod()
+		if (row == null) {
+			throw new UnsupportedOperationException("不允许调用 " + fb.getMethod() + " !");
+		}
+
+		String language = (String) row.get(KEY_LANGUAGE);
+		String lang = "java".equalsIgnoreCase(language) ? null : language;
+
+		if ("sql".equals(lang)) {
+			if (ENABLE_PROCEDURE_FUNCTION == false) {
+				throw new UnsupportedOperationException("不允许调用存储过程 " + fb.getMethod() + " !");
+			}
+		} else {
+			if (ENABLE_SCRIPT_FUNCTION == false && lang != null) {
+				throw new UnsupportedOperationException(KEY_LANGUAGE + " = " + language + " 不合法！AbstractFunctionParser.ENABLE_SCRIPT_FUNCTION" +
+						" == false 时不支持远程函数中的脚本形式！如需支持则设置 AbstractFunctionParser.ENABLE_SCRIPT_FUNCTION = true ！");
+			}
+			if (lang != null && SCRIPT_EXECUTOR_MAP.get(lang) == null) {
+				throw new ClassNotFoundException("找不到脚本语言 " + lang + " 对应的执行引擎！请先依赖相关库并在后端 APIJSONFunctionParser<T, M, L> 中注册！");
+			}
+		}
+
+		int version2 = row.get(KEY_VERSION) != null ? Integer.parseInt(row.get(KEY_VERSION).toString()) : 0;
+		if (version2 < version) {
+			throw new UnsupportedOperationException("不允许 " + KEY_VERSION + " = " + version2 + " 的请求调用 " + fb.getMethod() + " ! 必须满足 " + KEY_VERSION + " >= " + version + " !");
+		}
+
+		String[] tags = StringUtil.split((String) row.get(KEY_TAG));  // TODO 改为 tags，类似 methods 支持多个 tag。或者干脆不要？因为目前非开放请求全都只能后端指定
+		List<String> tl = tags == null || tags.length <= 0 ? null : Arrays.asList(tags);
+		if (tl != null && tl.contains(tag) == false) {
+			throw new UnsupportedOperationException("不允许 " + KEY_TAG + " = " + tag + " 的请求调用 " + fb.getMethod() + " ! 必须满足 " + KEY_TAG + " 在 " + Arrays.toString(tags) + "内 !");
+		}
+
+		String[] roles = StringUtil.split((String) row.get(KEY_ROLE));  // TODO 改为 tags，类似 methods 支持多个 tag。或者干脆不要？因为目前非开放请求全都只能后端指定
+		List<String> rl = roles == null || roles.length <= 0 ? null : Arrays.asList(roles);
+		String rol = (String) current.get(KEY_ROLE);
+		if (StringUtil.isEmpty(rol)) {
+			rol = role;
+		}
+		if (rl != null && rl.contains(rol) == false) {
+			throw new UnsupportedOperationException("不允许 " + KEY_ROLE + " = " + rol + " 的请求调用 " + fb.getMethod() + " ! 必须满足 " + KEY_ROLE + " 在 " + Arrays.toString(roles) + "内 !");
+		}
+
+		String mtd = method.toString();
+		String[] methods = StringUtil.split((String) row.get(KEY_METHOD));
+		if (methods == null) {
+			methods = StringUtil.split((String) row.get("methods")); // FIXME 最早 9.0.0 废弃，请尽快改为 KEY_METHOD
+		}
+		List<String> ml = methods == null || methods.length <= 0 ? null : Arrays.asList(methods);
+		if (ml != null && ml.contains(mtd) == false) {
+			throw new UnsupportedOperationException("不允许 " + KEY_METHOD + " = " + mtd + " 的请求调用 " + fb.getMethod() + " ! 必须满足 " + KEY_METHOD + " 在 " + Arrays.toString(methods) + "内 !");
+		}
+
+		return row;
 	}
 
 	/**反射调用
