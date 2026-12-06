@@ -156,7 +156,12 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 	}
 	@Override
 	public ResultSet execute(@NotNull Statement statement, String sql) throws Exception {
-		statement.execute(sql);
+		if (statement instanceof PreparedStatement) {
+			((PreparedStatement) statement).execute();
+		} else {
+			statement.execute(sql);
+		}
+
 		ResultSet rs = statement.getResultSet();
 		return rs;
 	}
@@ -299,16 +304,16 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 				}
 			}
 
-			if (isExplain == false && isHead) {
+			if (isExplain == false && unknownType == false && isHead) {
 				if (rs.next() == false) {
 					return parser.newErrorResult(new SQLException("数据库错误, rs.next() 失败！"));
 				}
 
 				result = parser.newSuccessResult();
 				// 兼容nosql,比如 elasticSearch-sql
-				if(config.isElasticsearch()) {
+				if (config.isElasticsearch()) {
 					result.put(JSONResponse.KEY_COUNT, rs.getObject(1));
-				}else {
+				} else {
 					result.put(JSONResponse.KEY_COUNT, rs.getLong(1));
 				}
 				resultList = new ArrayList<>(1);
@@ -1554,7 +1559,26 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 			sql = config.gainSQL(config.isPrepared());
 		}
 		PreparedStatement statement; //创建Statement对象
-		if (config.getMethod() == RequestMethod.POST && config.getId() == null) { //自增id
+		if (StringUtil.isNotEmpty(config.getProcedure())) {
+			if (config.isKingBase()) {
+				try {
+					statement = conn.prepareCall(sql, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY);
+				}
+				catch (SQLException e) {
+					// Some Kingbase JDBC/server combinations do not support scrollable cursors.
+					Log.e(TAG, "Kingbase scrollable ResultSet unavailable, falling back to forward-only: " + e.getMessage());
+					statement = conn.prepareCall(sql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
+				}
+			}
+			else if (config.isMySQL() || config.isTiDB() || config.isMariaDB() || config.isOracle() || config.isSQLServer() || config.isDb2()
+					|| config.isPostgreSQL() || config.isCockroachDB() || config.isOpenGauss() || config.isTimescaleDB() || config.isQuestDB()
+			) {
+				statement = conn.prepareCall(sql, ResultSet.TYPE_SCROLL_SENSITIVE, ResultSet.CONCUR_UPDATABLE);
+			} else {
+				statement = conn.prepareCall(sql);
+			}
+		}
+		else if (config.getMethod() == RequestMethod.POST && config.getId() == null) { //自增id
 			if (config.isOracle() || config.isKingBase()) {
 				// Oracle and Kingbase JDBC require the generated column name; the
 				// RETURN_GENERATED_KEYS flag alone may leave generatedKeys null.
@@ -1612,6 +1636,7 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 		}
 		// statement.close();
 
+		Log.d(TAG, "statement = " + statement);
 		return statement;
 	}
 

@@ -957,14 +957,6 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 	private String procedure;
 
-	public AbstractSQLConfig<T, M, L> setProcedure(String procedure) {
-		this.procedure = procedure;
-		return this;
-	}
-	public String getProcedure() {
-		return procedure;
-	}
-
 	public AbstractSQLConfig(RequestMethod method) {
 		setMethod(method);
 	}
@@ -976,6 +968,16 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		this(method);
 		setCount(count);
 		setPage(page);
+	}
+
+	@Override
+	public String getProcedure() {
+		return procedure;
+	}
+	@Override
+	public AbstractSQLConfig<T, M, L> setProcedure(String procedure) {
+		this.procedure = procedure;
+		return this;
 	}
 
 	@NotNull
@@ -5055,6 +5057,9 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			return null;
 		}
 
+		// 解决重复添加导致报错：Parameter index out of range (6 > number of parameters, which is 5)
+		config.setPreparedValueList(new ArrayList<>());
+
 		// TODO procedure 改为 List<Procedure>  procedureList; behind : true; function: callFunction(); String key; ...
 		// for (...) { Call procedure1();\n SQL \n; Call procedure2(); ... }
 		// 貌似不需要，因为 ObjectParser<T, M, L> 里就已经处理的顺序等，只是这里要解决下 Schema 问题。
@@ -5068,7 +5073,27 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			) : config.gainSQLSchema();
 
 			String q = config.getQuote();
-			return "CALL " + q + sch + q + "." + (hasPrefix ? procedure.substring(ind + 1) : procedure);
+
+//			String w = config.gainWhereString(false);
+			String argStr = "";
+
+			Map<String, Object> where = config.getWhere();
+			Set<Entry<String, Object>> set = where == null || where.isEmpty() ? null : where.entrySet();
+			if (set != null) {
+				boolean first = true;
+				for (Entry<String, Object> entry : set) {
+					argStr += (first ? "" : ", ") + config.gainValue(entry.getKey(), null, entry.getValue());
+					first = false;
+				}
+			}
+
+//			List<Object> vs = config.getPreparedValueList();
+//			int len = vs == null ? 0 : vs.size();
+//			for (int i = 0; i < len; i++) {
+//				argStr += config.gainValue(vs.get(i));
+//			}
+
+			return "CALL " + q + sch + q + "." + (hasPrefix ? procedure.substring(0, ind) : procedure) + "(" + argStr + ")";
 		}
 
 		String tablePath = config.gainTablePath();
@@ -5078,7 +5103,8 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		}
 
 		// 解决重复添加导致报错：Parameter index out of range (6 > number of parameters, which is 5)
-		config.setPreparedValueList(new ArrayList<>());
+//		config.setPreparedValueList(new ArrayList<>());
+
 		RequestMethod method = config.getMethod();
 		if (method == null) {
 			method = GET;

@@ -892,6 +892,18 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 			this.values = values;
 		}
 
+		private Map<String, Object> argMap;
+		public Map<String, Object> getArgMap() {
+			if (argMap == null) {
+				Map<String, Object> map = new LinkedHashMap<>();
+				int len = keys == null ? 0 : keys.length;
+				for (int i = 0; i < len; i++) {
+					map.put(keys[i], values[i]);
+				}
+				argMap = map;
+			}
+			return argMap;
+		}
 
 		/**
 		 * @param useValue
@@ -906,6 +918,15 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 		 * @return
 		 */
 		public String toFunctionCallString(boolean useValue, String quote) {
+			return toFunctionCallString(useValue, quote, false);
+		}
+		/**
+		 * @param useValue
+		 * @param quote
+		 * @param prepared
+		 * @return
+		 */
+		public String toFunctionCallString(boolean useValue, String quote, boolean prepared) {
             //String sch = getSchema();
 			//String s = (StringUtil.isEmpty(sch) ? "" : sch + ".") + getMethod() + "(";
 			String s = getMethod() + "(";
@@ -919,7 +940,9 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 				Object arg;
 				for (int i = 0; i < args.length; i++) {
 					arg = args[i];
-					s += (i <= 0 ? "" : ",") + (arg instanceof Boolean || arg instanceof Number ? arg : quote + arg + quote);
+					s += (i <= 0 ? "" : ", ") + (prepared ? "?" : (useValue == false || arg instanceof Boolean || arg instanceof Number
+							? arg : quote + StringUtil.get(arg).replaceAll(quote, "\\\\" + quote) + quote
+					));
 				}
 			}
 

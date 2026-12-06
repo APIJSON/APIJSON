@@ -1124,10 +1124,26 @@ public abstract class AbstractObjectParser<T, M extends Map<String, Object>, L e
             if (StringUtil.isNotEmpty(sch, true)) {
                 config.setSchema(sch);
             }
-			config.setProcedure(fb.toFunctionCallString(true));
-			result = parseResponse(config, true);
+//			config.setProcedure(fb.toFunctionCallString(true)); // , "'", true));
+			config.setProcedure(fb.getMethod()); // , "'", true));
+			config.setWhere(fb.getArgMap());
+//			config.setPreparedValueList(Arrays.asList(fb.getValues()));
+			M ret = parseResponse(config, true);
 
 			key = key.substring(1);
+			int ind = key.indexOf(":");
+			String alias = ind < 0 ? null : key.substring(ind + 1);
+			key = ind < 0 ? key : key.substring(0, ind);
+			if (ind < 0 && key.endsWith("[]")) {
+				alias = key;
+				key = JSONResponse.formatArrayKey(key);
+			}
+
+			if (StringUtil.isNotEmpty(alias)) {
+				ret.put(alias, ret.remove("list"));
+			}
+
+			result = ret;
 		}
 		else {
 			result = parser.onFunctionParse(key, value, parentPath, currentName, currentObject, containRaw);
