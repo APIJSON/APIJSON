@@ -3866,6 +3866,8 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	public String gainValuesString() {
 		String s = "";
 		if (values != null && values.size() > 0) {
+			boolean isKingBaseCompatibilityMode = isKingBaseCompatibilityMode();
+			List<String> column = getColumn();
 			Object[] items = new Object[values.size()];
 			List<Object> vs;
 			for (int i = 0; i < values.size(); i++) {
@@ -3876,9 +3878,8 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 				items[i] = "(";
 				for (int j = 0; j < vs.size(); j++) {
-					String inputColumn = isKingBaseCompatibilityMode() && getColumn() != null && j < getColumn().size()
-							? getColumn().get(j) : null;
-					items[i] += ((j <= 0 ? "" : ",") + (isKingBaseCompatibilityMode() ? gainValue(inputColumn, inputColumn, vs.get(j)) : gainValue(vs.get(j))));
+					String inputColumn = isKingBaseCompatibilityMode && column != null && j < column.size() ? column.get(j) : null;
+					items[i] += ((j <= 0 ? "" : ",") + (isKingBaseCompatibilityMode ? gainValue(inputColumn, inputColumn, vs.get(j)) : gainValue(vs.get(j))));
 				}
 				items[i] += ")";
 			}
@@ -5048,45 +5049,43 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			throw new IllegalArgumentException(key + ":value 中key不合法！不支持 ! 以外的逻辑符 ！");
 		}
 
+		boolean isKingBaseOracle = isKingBaseOracle();
+		boolean isKingBaseSQLServer = isKingBaseSQLServer();
+
 		// KES Oracle/SQL Server JSON has no equality operator. Compare JSONB values
 		// for explicit JSON casts, preserving parameter binding and structural equality.
 		String declaredType = getCast() == null ? null : getCast().get(key);
-		if (value != null && !(value instanceof Subquery) && rawSQL == null
-				&& rc.equals(column) && declaredType != null && "JSON".equalsIgnoreCase(declaredType.trim())
-				&& (isKingBaseOracle() || isKingBaseSQLServer())) {
-			return "cast(" + gainKey(column) + " AS JSONB)" + (not ? " != " : " = ")
-					+ "cast(" + gainValue(key, column, value) + " AS JSONB)";
+
+		if (value != null && rawSQL == null && declaredType != null && rc.equals(column) && ! (value instanceof Subquery)) {
+			if (isKingBaseOracle || isKingBaseSQLServer) {
+				if ("JSON".equalsIgnoreCase(declaredType.trim())) {
+					return "cast(" + gainKey(column) + " AS JSONB)" + (not ? " != " : " = ") + "cast(" + gainValue(key, column, value) + " AS JSONB)";
+				}
+				// XML equality is explicitly textual (serialized XML), not XML canonical equivalence.
+				// Keep XML parameter validation before comparing the serialized values.
+				if ("XML".equalsIgnoreCase(declaredType.trim())) {
+					return "cast(" + gainKey(column) + " AS TEXT)" + (not ? " != " : " = ") + "cast(" + gainValue(key, column, value) + " AS TEXT)";
+				}
+			}
+			
+			// BFILE equality compares directory/file locators, never file contents.
+			if (isKingBaseOracle && "BFILE".equalsIgnoreCase(declaredType.trim())) {
+				return "cast(" + gainKey(column) + " AS TEXT)" + (not ? " != " : " = ") + "cast(" + gainValue(key, column, value) + " AS TEXT)";
+			}
+			// KES compares ROWVERSION values with a typed hex literal. The validator
+			// permits only 0x followed by exactly 16 hex digits.
+			if (isKingBaseSQLServer && "ROWVERSION".equalsIgnoreCase(declaredType.trim())) {
+				return gainKey(column) + (not ? " != " : " = ") + "CAST(" + KingbaseTypeSupport.rowversionPredicateInput(value) + " AS ROWVERSION)";
+			}
+			// V9R1C10 SQL Server binary equality can match unequal byte sequences.
+			// BYTEA preserves full length/content for explicitly typed binary predicates.
+			if (isKingBaseSQLServer && declaredType.trim().toUpperCase(java.util.Locale.ROOT)
+				.matches("(?:BINARY|VARBINARY)(?:\\s*\\(\\s*[1-9][0-9]*\\s*\\))?")
+			) {
+				return "cast(" + gainKey(column) + " AS BYTEA)" + (not ? " != " : " = ") + "cast(" + gainValue(key, column, value) + " AS BYTEA)";
+			}
 		}
-		// XML equality is explicitly textual (serialized XML), not XML canonical equivalence.
-		// Keep XML parameter validation before comparing the serialized values.
-		if (value != null && !(value instanceof Subquery) && rawSQL == null && rc.equals(column)
-				&& declaredType != null && "XML".equalsIgnoreCase(declaredType.trim())
-				&& (isKingBaseOracle() || isKingBaseSQLServer())) {
-			return "cast(" + gainKey(column) + " AS TEXT)" + (not ? " != " : " = ")
-					+ "cast(" + gainValue(key, column, value) + " AS TEXT)";
-		}
-		// BFILE equality compares directory/file locators, never file contents.
-		if (value != null && !(value instanceof Subquery) && rawSQL == null && rc.equals(column)
-				&& declaredType != null && "BFILE".equalsIgnoreCase(declaredType.trim()) && isKingBaseOracle()) {
-			return "cast(" + gainKey(column) + " AS TEXT)" + (not ? " != " : " = ")
-					+ "cast(" + gainValue(key, column, value) + " AS TEXT)";
-		}
-		// KES compares ROWVERSION values with a typed hex literal. The validator
-		// permits only 0x followed by exactly 16 hex digits.
-		if (value != null && !(value instanceof Subquery) && rawSQL == null && rc.equals(column)
-				&& declaredType != null && "ROWVERSION".equalsIgnoreCase(declaredType.trim()) && isKingBaseSQLServer()) {
-			return gainKey(column) + (not ? " != " : " = ")
-					+ "CAST(" + KingbaseTypeSupport.rowversionPredicateInput(value) + " AS ROWVERSION)";
-		}
-		// V9R1C10 SQL Server binary equality can match unequal byte sequences.
-		// BYTEA preserves full length/content for explicitly typed binary predicates.
-		if (value != null && !(value instanceof Subquery) && rawSQL == null && rc.equals(column)
-				&& declaredType != null && declaredType.trim().toUpperCase(java.util.Locale.ROOT)
-					.matches("(?:BINARY|VARBINARY)(?:\\s*\\(\\s*[1-9][0-9]*\\s*\\))?")
-				&& isKingBaseSQLServer()) {
-			return "cast(" + gainKey(column) + " AS BYTEA)" + (not ? " != " : " = ")
-					+ "cast(" + gainValue(key, column, value) + " AS BYTEA)";
-		}
+			
 		String logic = value == null && rawSQL == null ? (not ? SQL.IS_NOT : SQL.IS) : (not ? " != " : " = ");
 		return gainKey(column) + logic + (value instanceof Subquery ? gainSubqueryString((Subquery<T, M, L>) value)
 				: (rawSQL != null ? rawSQL : gainValue(key, column, value)));
@@ -5205,13 +5204,14 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			//				return "cast(?" + SQL.AS + type + ")";
 			//			}
 
-			String[] bfile = isKingBaseCompatibilityMode() ? KingbaseTypeSupport.bfileInput(type, value) : null;
+			boolean isKingBaseCompatibilityMode = isKingBaseCompatibilityMode();
+			String[] bfile = isKingBaseCompatibilityMode ? KingbaseTypeSupport.bfileInput(type, value) : null;
 			if (bfile != null) {
 				preparedValueList.add(bfile[0]);
 				preparedValueList.add(bfile[1]);
 				return "bfilename(cast(? AS cstring), cast(? AS cstring))";
 			}
-			Object input = isKingBaseCompatibilityMode() ? KingbaseTypeSupport.castInput(type, value) : value;
+			Object input = isKingBaseCompatibilityMode ? KingbaseTypeSupport.castInput(type, value) : value;
 			preparedValueList.add(isKingBaseMySQL() ? KingbaseTypeSupport.mysqlBitInput(type, input) : input);
 			return StringUtil.isEmpty(type, true) ? "?" : "cast(?" + SQL.AS + type + ")";
 		}
@@ -5430,7 +5430,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	 */
 	public String gainRegExpString(String key, String column, String value, boolean ignoreCase) {
 		if (isKingBaseMySQL()) value = KingbaseMySQLExpressions.regex(value);
-		if (isKingBaseSQLServer() && !ignoreCase && value != null) {
+		if (!ignoreCase && value != null && isKingBaseSQLServer()) {
 			String target = gainKey(column);
 			// In SQL Server compatibility mode, ~ can match without regard to case.
 			return "(CASE WHEN " + target + " IS NOT NULL THEN pg_catalog.regexp_match("
