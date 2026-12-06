@@ -31,6 +31,10 @@ import java.util.regex.Pattern;
 public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L extends List<Object>>
 		implements SQLExecutor<T, M, L> {
 	private static final String TAG = "AbstractSQLExecutor";
+
+	public static final String KEY_SQL = "sql";
+	public static final String KEY_LIST = "list";
+
 	//是否返回 值为null的字段
 	public static boolean ENABLE_OUTPUT_NULL_COLUMN = false;
 	public static String KEY_RAW_LIST = "@RAW@LIST";  // 避免和字段命名冲突，不用 $RAW@LIST$ 是因为 $ 会在 fastjson 内部转义，浪费性能
@@ -224,6 +228,10 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 				}
 
 				result = JSON.createJSONObject();
+				if (isExplain) {
+					result.put(KEY_SQL, sql);
+				}
+
 				result.put(JSONResponse.KEY_COUNT, updateCount);
 				result.put("update", updateCount >= 0);
 				//导致后面 rs.getMetaData() 报错 Operation not allowed after ResultSet closed		result.put("moreResults", statement.getMoreResults());
@@ -249,6 +257,9 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 
 					// updateCount>0时收集结果。例如更新操作成功时，返回count(affected rows)、id字段
 					result = parser.newSuccessResult();  // TODO 对 APIAuto 及其它现有的前端/客户端影响比较大，暂时还是返回 code 和 msg，5.0 再移除  JSON.createJSONObject();
+					if (isExplain) {
+						result.put(KEY_SQL, sql);
+					}
 
 					//id,id{}至少一个会有，一定会返回，不用抛异常来阻止关联写操作时前面错误导致后面无条件执行！
 					result.put(JSONResponse.KEY_COUNT, updateCount);//返回修改的记录数
@@ -702,10 +713,10 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 					result = JSON.createJSONObject();
 				}
 				config.setExplain(false);
-				result.put("sql", config.gainSQL(false));
+				result.put(KEY_SQL, config.gainSQL(false));
 				config.setExplain(isExplain);
 			}
-			result.put("list", resultList);
+			result.put(KEY_LIST, resultList);
 
 			if (unknownType == false) {
 				putCache(sql, Arrays.asList(result), config);
@@ -2135,6 +2146,18 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 		}
 
         // Presto JDBC 0.277 在 EXPLAIN 模式下预编译值不会替代 ? 占位导致报错
+		/** FIXME 表对象哪前置执行存储过程，
+		 * "@explain": true 时 报错 Cannot invoke "String.toUpperCase()" because "keyName" is null
+		 * "@explain": false 时返回 "TABLE_CAT": "sys", "TABLE_NAME": "Comment" 这种 EXPLAIN 的字段
+		 * {
+		 *     "User": {
+		 *         "id": 82001,
+		 *         "@explain": true, // SQLError.createSQLException(SQLError.java:121): Cannot invoke "String.toUpperCase()" because "keyName" is null
+		 *         "@key-()": "getCommentByUserId(id,3,0)"
+		 *     }
+		 * }
+		 */
+
 		PreparedStatement stt = getStatement(config, sql);
 		ResultSet rs = stt.executeQuery();  //PreparedStatement 不用传 SQL
 		//		if (config.isExplain() && (config.isSQLServer() || config.isOracle())) {

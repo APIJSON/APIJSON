@@ -32,6 +32,7 @@ import static apijson.JSONMap.*;
 import static apijson.JSONRequest.*;
 import static apijson.RequestMethod.CRUD;
 import static apijson.RequestMethod.GET;
+import static apijson.orm.AbstractSQLExecutor.KEY_SQL;
 
 /**Parser<T, M, L> for parsing request to JSONRequest
  * @author Lemon
@@ -2076,8 +2077,6 @@ public abstract class AbstractParser<T, M extends Map<String, Object>, L extends
 
 	public static final String KEY_CONFIG = "config";
 
-	public static final String KEY_SQL = "sql";
-
 	protected Map<String, List<M>> arrayMainCacheMap = new HashMap<>();
 	public void putArrayMainCache(String arrayPath, List<M> mainTableDataList) {
 		arrayMainCacheMap.put(arrayPath, mainTableDataList);
@@ -2119,25 +2118,23 @@ public abstract class AbstractParser<T, M extends Map<String, Object>, L extends
 
 			boolean explain = config.isExplain();
 			if (explain) {
-				//如果先执行 explain，则 execute 会死循环，所以只能先执行非 explain
+				// 如果先执行 explain，则 execute 会死循环，所以只能先执行非 explain
 				config.setExplain(false); //对下面 config.getSQL(false); 生效
 				M res = getSQLExecutor().execute(config, false);
+				result = res;
 
-				//如果是查询方法，才能执行explain
+				// 如果是查询方法，才能执行 explain
 				if (RequestMethod.isQueryMethod(config.getMethod()) && config.isElasticsearch() == false){
 					config.setExplain(explain);
 					Map<String, Object> explainResult = config.isMain() && config.getPosition() != 0 ? null : getSQLExecutor().execute(config, false);
 
-					if (explainResult == null) {
-						result = res;
-					}
-					else {
+					if (explainResult != null) {
 						result = JSON.createJSONObject();
 						result.put(KEY_EXPLAIN, explainResult);
 						result.putAll(res);
 					}
 				}
-				else {//如果是更新请求，不执行explain，但可以返回sql
+				else if (res.get(KEY_SQL) == null) { // 如果是更新请求，不执行 explain，但可以返回 sql
 					result = JSON.createJSONObject();
 					result.put(KEY_SQL, config.gainSQL(false));
 					result.putAll(res);

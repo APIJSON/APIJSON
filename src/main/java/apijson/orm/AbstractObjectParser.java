@@ -23,6 +23,7 @@ import static apijson.JSONMap.KEY_TRY;
 import static apijson.JSONRequest.*;
 import static apijson.RequestMethod.POST;
 import static apijson.RequestMethod.PUT;
+import static apijson.orm.AbstractSQLExecutor.KEY_LIST;
 import static apijson.orm.SQLConfig.TYPE_ITEM;
 import static apijson.RequestMethod.GET;
 
@@ -1087,6 +1088,10 @@ public abstract class AbstractObjectParser<T, M extends Map<String, Object>, L e
 		if (functionSet != null && functionSet.isEmpty() == false) {
             boolean isMinus = "-".equals(type);
 			M json = isMinus ? sqlRequest : response; // key-():function 是实时执行，而不是在这里批量执行
+			if (isMinus && customMap != null && ! customMap.isEmpty()) {
+				json = JSON.createJSONObject(json);
+				json.putAll(customMap);
+			}
 
 			for (Entry<String, String> entry : functionSet) {
                 parseFunction(entry.getKey(), entry.getKey(), entry.getValue(), this.type == TYPE_ITEM ? path : parentPath, name, json, isMinus);
@@ -1120,6 +1125,13 @@ public abstract class AbstractObjectParser<T, M extends Map<String, Object>, L e
 			}
 
 			SQLConfig<T, M, L> config = newSQLConfig(true);
+
+			Object explain = JSON.get(currentObject, KEY_EXPLAIN);
+			if (explain == null) {
+				explain = parser.getGlobalExplain();
+			}
+			config.setExplain(explain instanceof Boolean ? (Boolean) explain : explain != null);
+
             String sch = fb.getSchema();
             if (StringUtil.isNotEmpty(sch, true)) {
                 config.setSchema(sch);
@@ -1140,7 +1152,7 @@ public abstract class AbstractObjectParser<T, M extends Map<String, Object>, L e
 			}
 
 			if (StringUtil.isNotEmpty(alias)) {
-				ret.put(alias, ret.remove("list"));
+				ret.put(alias, ret.remove(KEY_LIST));
 			}
 
 			result = ret;
