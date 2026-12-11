@@ -727,10 +727,16 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 	}
 
 	public static void verifySchema(String sch, String table) {
-		extractSchema(sch, table);
+		verifySchema(sch, table, null);
+	}
+	public static void verifySchema(String sch, String table, String key) {
+		extractSchema(sch, table, key);
 	}
 
 	public static String extractSchema(String sch, String table) {
+		return extractSchema(sch, table, null);
+	}
+	public static String extractSchema(String sch, String table, String key) {
 		if (StringUtil.isEmpty(sch)) {
 			return sch;
 		}
@@ -738,17 +744,20 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 		if (table == null) {
 			table = "Table";
 		}
+		if (key == null) {
+			key = "@key()";
+		}
 
 		int ind = sch.indexOf("`");
 		if (ind > 0) {
-			throw new IllegalArgumentException(table + ": { @key(): value } 对应存储过程 value 中字符 "
+			throw new IllegalArgumentException(table + ": { " + key + ": value } 的 value 中字符 "
 					+ sch + " 不合法！`schema` 当有 ` 包裹时一定是首尾各一个，不能多也不能少！");
 		}
 
 		if (ind == 0) {
 			sch = sch.substring(1);
 			if (sch.indexOf("`") != sch.length() - 1) {
-				throw new IllegalArgumentException(table + ": { @key(): value } 对应存储过程 value 中字符 `"
+				throw new IllegalArgumentException(table + ": { " + key + ": value } 的 value 中字符 `"
 						+ sch + " 不合法！`schema` 当有 ` 包裹时一定是首尾各一个，不能多也不能少！");
 			}
 
@@ -756,7 +765,7 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 		}
 
 		if (PATTERN_SCHEMA.matcher(sch).matches() == false || sch.contains("--")) {
-			throw new IllegalArgumentException(table + ": { @key(): value } 对应存储过程 value 中字符 "
+			throw new IllegalArgumentException(table + ": { " + key + ": value } 的 value 中字符 "
 					+ sch + " 不合法！schema.function(arg) 中 schema 必须符合 数据库名/模式名 的命名规则！"
 					+ "一般只能传英文字母、数字、下划线！不允许 -- 等可能导致 SQL 注入的符号！");
 		}
