@@ -73,7 +73,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	public static String DEFAULT_SCHEMA = "sys";
 	public static String PREFIX_DISTINCT = "DISTINCT ";
 
-//	public static Pattern PATTERN_NAMESPACE;
+	//	public static Pattern PATTERN_NAMESPACE;
 //	public static Pattern PATTERN_CATALOG;
 	public static Pattern PATTERN_SCHEMA;
 	// * 和 / 不能同时出现，防止 /* */ 段注释！ # 和 -- 不能出现，防止行注释！ ; 不能出现，防止隔断SQL语句！空格不能出现，防止 CRUD,DROP,SHOW TABLES等语句！
@@ -1127,12 +1127,12 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		this.database = database;
 		return this;
 	}
-    /** Validate a resolved backend/default database against the public configuration allowlist. */
-    public static void validateConfiguredDatabase(String database) {
-        if (! DATABASE_LIST.contains(database)) {
-            throw new IllegalArgumentException("Unsupported database configuration: " + database + "; allowed values: " + DATABASE_LIST);
-        }
-    }
+	/** Validate a resolved backend/default database against the public configuration allowlist. */
+	public static void validateConfiguredDatabase(String database) {
+		if (! DATABASE_LIST.contains(database)) {
+			throw new IllegalArgumentException("Unsupported database configuration: " + database + "; allowed values: " + DATABASE_LIST);
+		}
+	}
 	/**
 	 * @return the SQL dialect, detecting KINGBASE_AUTO on first use and checking
 	 *         the optional backend expectation on every resolution
@@ -1142,8 +1142,8 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		return resolveSQLDatabase(getDatabase());
 	}
 
-    /** Resolve a configured route, including routes supplied by framework configuration stores. */
-    protected String resolveSQLDatabase(String db) {
+	/** Resolve a configured route, including routes supplied by framework configuration stores. */
+	protected String resolveSQLDatabase(String db) {
 		db = db == null ? DEFAULT_DATABASE : db;
 		if (DATABASE_KINGBASE_AUTO.equals(db) || (KingbaseSQLDialect.from(db).isKingbase() && ! DATABASE_KINGBASE.equals(db))) {
 			validateConfiguredDatabase(db);
@@ -1793,7 +1793,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			String key = StringUtil.trim(item);
 			int alias = KingbaseMySQLExpressions.aliasIndex(key);
 			if (alias >= 0) key = key.substring(0, alias);
-			if (key.matches("[A-Za-z_][A-Za-z0-9_]*")) { // TODO static final PATTERN_KINGBASE_KEYWORD = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*") 
+			if (key.matches("[A-Za-z_][A-Za-z0-9_]*")) { // TODO static final PATTERN_KINGBASE_KEYWORD = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*")
 				selectedGroup = StringUtil.concat(selectedGroup, gainKey(key), ", ", true);
 			} else if (key.contains("(") && ! ( KingbaseMySQLExpressions.hasAggregateOrWindow(key, SQL_AGGREGATE_FUNCTION_MAP.keySet())
 					|| KingbaseMySQLExpressions.hasVolatileFunction(key) )
@@ -1914,7 +1914,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 						+ "预编译模式下 @having:\"column?value;function(arg0,arg1,...)?value...\""
 						+ " 中 column?value 必须符合正则表达式 " + PATTERN_FUNCTION + " 且不包含连续减号 -- ！不允许空格！");
 			}
-			
+
 			return parseSQLExpression(KEY_HAVING, expression, containRaw, false, null);
 		}
 
@@ -1975,22 +1975,22 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			if (projections == null) {
 				continue;
 			}
-			
+
 			for (String projection : projections) {
 				int index = KingbaseMySQLExpressions.aliasIndex(projection);
 				if (index <= 0 || ! key.equals(projection.substring(index + 1))) {
 					continue;
 				}
-				
+
 				String name = projection.substring(0, index);
 				if ((! StringUtil.isName(name)) || RAW_MAP.containsKey(name) || (source != null && ! source.equals(name))) {
 					throw new UnsupportedOperationException("Kingbase Oracle json_length HAVING alias must refer to a single column: " + key);
 				}
-				
+
 				source = name;
 			}
 		}
-		
+
 		return source == null ? gainKey(key) : gainSQLKey(source);
 	}
 
@@ -2014,16 +2014,16 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	 */
 	protected String gainSQLFunctionExpression(String function, String[] args, boolean distinct, String suffix) {
 		boolean isKingBaseMySQL = isKingBaseMySQL();
-		
+
 		List<Object> parameters = getPreparedValueList();
 		int valSize = parameters == null ? 0 : parameters.size();
 		int last = valSize - 1;
 		Object lastVal = valSize < 1 ? null : parameters.get(last);
-		
+
 		int argLen = args == null ? 0 : args.length;
 		String firstArg = argLen < 1 ? null : args[0];
 		boolean isPlaceholderFirst = "?".equals(firstArg);
-		
+
 		String sqlFunction = gainSQLFunction(function);
 		boolean isFunEq = function.equalsIgnoreCase(sqlFunction);
 
@@ -2052,7 +2052,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 					// Polymorphic functions need TEXT, not the driver's untyped setObject
 					// or VARCHAR binding (FIELD/JSON_SET behave differently for VARCHAR).
 					args = args.clone();
-					
+
 					int offset = valSize - KingbaseMySQLFunctions.parameterCount(StringUtil.get(args));
 					for (int i = 0; i < argLen; i++) {
 						int count = KingbaseMySQLFunctions.parameterCount(args[i]);
@@ -2062,11 +2062,11 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 						offset += count;
 					}
 				}
-			
+
 				if ("json_quote".equalsIgnoreCase(function)) { // JSON_QUOTE returns SQL text containing JSON, rather than a JSON column.
 					return "CAST(" + sqlFunction + "(" + (distinct ? PREFIX_DISTINCT : "") + StringUtil.get(args) + ") AS text)" + suffix;
 				}
-				
+
 				if (isPlaceholderFirst && argLen == 1 && lastVal instanceof String) {
 					if (distinct == false && "time".equalsIgnoreCase(function)) {
 						String time = sqlFunction + "(CAST(? AS varchar))"; // This driver leaves TIME(?) untyped even with setObject(String).
@@ -2076,7 +2076,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 						}
 						return time + suffix;
 					}
-					
+
 					if ("avg".equalsIgnoreCase(function)) {
 						// Resolve the bound-string overload, leaving calculation and precision
 						// to the configured Kingbase session rather than emulating MySQL.
@@ -2085,13 +2085,13 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				}
 			}
 		}
-		
+
 		String original = sqlFunction + "(" + (distinct ? PREFIX_DISTINCT : "") + StringUtil.get(args) + ")" + suffix;
 
 		if (distinct || argLen != 2) {
 			return original;
 		}
-		
+
 		if ("date_format".equalsIgnoreCase(function) && isKingBaseSQLServer()) {
 			// The format literal is translated before binding, so unsupported tokens
 			// cannot silently become output text or corrupt literal words.
@@ -2099,7 +2099,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			// Kingbase datetime2 is parsed explicitly; TIMESTAMP denotes rowversion.
 			return "to_char(to_timestamp(CAST(" + firstArg + " AS varchar), 'YYYY-MM-DD HH24:MI:SS.US'), " + format + ")" + suffix;
 		}
-		
+
 		if (isKingBaseMySQL == false || ! ("date_add".equalsIgnoreCase(function) || "date_sub".equalsIgnoreCase(function))) {
 			return original;
 		}
@@ -2119,14 +2119,14 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			if (lastVal == null || ! lastVal.toString().matches("[+-]?\\d+")) {
 				return original;
 			}
-			
+
 			parameters.remove(last);
 			interval = "INTERVAL '" + lastVal + " " + unit + "'";
 		}
 		else {
 			interval = "INTERVAL '" + amount.replace("'", "") + " " + unit + "'";
 		}
-		
+
 		return sqlFunction + "(" + firstArg + "," + interval + ")" + suffix;
 	}
 
@@ -2153,7 +2153,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		if (havingValues == null || havingValues.isEmpty()) {
 			return false;
 		}
-		
+
 		boolean isKingBaseMySQL = isKingBaseMySQL();
 		boolean isKingBaseSQLServer = isKingBaseSQLServer();
 		boolean isKingBaseOracle = isKingBaseOracle();
@@ -2171,7 +2171,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			if (isRawContainHavingOrColumn || ! RequestMethod.isGetMethod(method, false)) {
 				return false;
 			}
-			
+
 			if (column != null) {
 				for (String item : column) {
 					if (KingbaseMySQLExpressions.hasAggregateOrWindow(item, SQL_AGGREGATE_FUNCTION_MAP.keySet())) {
@@ -2179,17 +2179,17 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 					}
 				}
 			}
-			
+
 			for (Object value : havingValues) {
 				if (! (value instanceof String && KINGBASE_JSON_LENGTH_FILTER.matcher((String) value).matches())) {
 					return false;
 				}
 			}
-			
+
 			return true;
 		}
 
-		
+
 		if (isRawContainHavingOrColumn == false && (isKingBaseMySQL || (isKingBaseSQLServer && RequestMethod.isQueryMethod(method)))) {
 			if (isKingBaseMySQL && RequestMethod.isHeadMethod(method, true)) {
 				return false;
@@ -2218,7 +2218,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 						}
 					}
 				}
-				
+
 				if (isKingBaseSQLServer && column != null) {
 					for (String item : column) {
 						int aliasIndex = KingbaseMySQLExpressions.aliasIndex(item);
@@ -2228,10 +2228,10 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 					}
 				}
 			}
-			
+
 			return true;
 		}
-		
+
 		for (Object value : havingValues) {
 			String expression = value instanceof String ? StringUtil.get((String) value).replace(" ", "") : null;
 			boolean jsonLength = expression != null && expression.startsWith("json_length(");
@@ -2240,7 +2240,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				return false;
 			}
 		}
-		
+
 		return true;
 	}
 
@@ -2253,7 +2253,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 	protected boolean shouldWrapKingbaseMySQLScalarHavingAlias() {
 		Map<String, Object> having = StringUtil.isNotEmpty(getGroup(), true) || (joinList != null && ! joinList.isEmpty())
-			|| ! isKingBaseMySQL() ? null : getHaving();
+				|| ! isKingBaseMySQL() ? null : getHaving();
 		Collection<Object> havingValues = having == null ? null : having.values();
 		if (havingValues == null || havingValues.isEmpty()) {
 			return false;
@@ -2265,7 +2265,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				return false;
 			}
 		}
-		
+
 		return true;
 	}
 
@@ -2275,7 +2275,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		if (orders == null || orders.length <= 0) {
 			return "";
 		}
-		
+
 		List<String> projected = getColumn();
 		List<String> sql = new ArrayList<>();
 		String q = getQuote();
@@ -2287,38 +2287,38 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				sql.add(item);
 				continue;
 			}
-			
+
 			boolean descending = item.endsWith("-");
 			String key = descending || item.endsWith("+") ? item.substring(0, item.length() - 1) : item;
-			
+
 			if (! StringUtil.isName(key)) {
 				throw new IllegalArgumentException("Invalid alias HAVING order key: " + key);
 			}
-			
+
 			String output = columnAliasExpressionMap.containsKey(key) ? key : null;
 			if (output == null) {
 				for (Map.Entry<String, String> alias : columnAliasExpressionMap.entrySet()) {
-					if (key.equals(alias.getValue())) { 
-						output = alias.getKey(); 
-						break; 
+					if (key.equals(alias.getValue())) {
+						output = alias.getKey();
+						break;
 					}
 				}
 			}
-			
+
 			if (output == null && projected.contains(key)) {
 				output = key;
 			}
 			if (output == null && kingbaseMySQLHavingOrderAliases != null) {
 				output = kingbaseMySQLHavingOrderAliases.get(key);
 			}
-			
+
 			if (output == null) {
 				throw new UnsupportedOperationException("Kingbase alias HAVING requires ORDER BY columns in @column: " + key);
 			}
-			
+
 			sql.add(q + output + q + (descending ? " DESC" : " ASC"));
 		}
-		
+
 		return " ORDER BY " + String.join(", ", sql);
 	}
 
@@ -2331,19 +2331,19 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 		String q = getQuote();
 		String as = gainAs();
-		
+
 		if (orders != null && orders.length >= 1) {
 			Set<String> set = SQL_AGGREGATE_FUNCTION_MAP.keySet();
 			for (String item : orders) {
 				if ("rand()".equals(item)) {
 					continue;
 				}
-				
+
 				String key = item.endsWith("+") || item.endsWith("-") ? item.substring(0, item.length() - 1) : item;
 				if ( ! key.matches("[A-Za-z_][A-Za-z0-9_]*")) {
 					throw new IllegalArgumentException("Invalid alias HAVING order key: " + key);
 				}
-				
+
 				boolean exposed = labels != null && labels.contains(key);
 				if (exposed == false && columnAliasExpressionMap != null) {
 					for (Map.Entry<String, String> alias : columnAliasExpressionMap.entrySet()) {
@@ -2353,25 +2353,25 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 						}
 					}
 				}
-				
+
 				if (exposed) {
 					continue;
 				}
-				
+
 				if (labels == null || isDistinct() || KingbaseMySQLExpressions.hasAggregateOrWindow(columns, set)) {
 					throw new UnsupportedOperationException("Kingbase alias HAVING cannot expose this ORDER BY column: " + key);
 				}
-				
+
 				String hidden = "_apijson_order_" + kingbaseMySQLHavingOrderAliases.size();
 				while (labels.contains(hidden) || kingbaseMySQLHavingOrderAliases.containsValue(hidden)) {
 					hidden += "_";
 				}
-				
+
 				kingbaseMySQLHavingOrderAliases.put(key, hidden);
 				innerColumns += ", " + gainKey(key) + as + q + hidden + q;
 			}
 		}
-		
+
 		String outerColumns = "*";
 		if (! kingbaseMySQLHavingOrderAliases.isEmpty()) {
 			List<String> quoted = new ArrayList<>();
@@ -2380,7 +2380,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			}
 			outerColumns = String.join(", ", quoted);
 		}
-		
+
 		String inner = select + innerColumns + " FROM " + gainConditionString(tablePath, this, true);
 		return "SELECT " + outerColumns + " FROM (" + inner + ") " + as + q + "_apijson_having" + q
 				+ " WHERE " + gainHavingString(false) + gainKingbaseMySQLHavingOrder() + gainLimitString();
@@ -2676,12 +2676,12 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		String joinOrder = "";
 		String joinOuterOrder = "";
 		boolean isKingBaseSQLServer = isKingBaseSQLServer();
-		
+
 		if (joinList != null && ! joinList.isEmpty()) {
 			boolean first = true;
 			boolean isKingBaseCompatibilityMode = isKingBaseCompatibilityMode();
 			boolean isKingBaseMySQL = isKingBaseMySQL();
-			
+
 			for (Join<T, M, L> join : joinList) {
 				if (join.isAppJoin()) {
 					continue;
@@ -2706,8 +2706,8 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 					boolean derivedJoin = join.isLeftOrRightJoin() || "*".equals(join.getJoinType());
 					String c = derivedJoin && (isKingBaseMySQL || isKingBaseSQLServer)
 							? ((AbstractSQLConfig<?, ?, ?>) cfg).gainKingbaseDerivedOrderString(
-									isKingBaseSQLServer && join.getJoinConfig() != null ? join.getJoinConfig().getColumn() : cfg.getColumn()
-							) : ((AbstractSQLConfig<?, ?, ?>) cfg).gainOrderString(false);
+							isKingBaseSQLServer && join.getJoinConfig() != null ? join.getJoinConfig().getColumn() : cfg.getColumn()
+					) : ((AbstractSQLConfig<?, ?, ?>) cfg).gainOrderString(false);
 
 					if (StringUtil.isNotEmpty(c, true)) {
 						joinOrder += (first ? "" : ", ") + c;
@@ -2733,23 +2733,23 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				String idKey = getIdKey();
 				if (isKingBaseSQLServer) {
 					if (StringUtil.isEmpty(getGroup(), true) && column != null && column.stream().anyMatch(
-						item -> (! item.contains(")OVER("))
+							item -> (! item.contains(")OVER("))
 									&& KingbaseMySQLExpressions.hasAggregateOrWindow(item, SQL_AGGREGATE_FUNCTION_MAP.keySet()))
 					) {
 						return "";
 					}
-					
+
 					if (isDistinct()) { // The underlying id need not be part of the DISTINCT result.
 						List<String> raw = getRaw();
 						if (column == null || column.isEmpty() || (raw != null && raw.contains(KEY_COLUMN))) {
 							return "";
 						}
-						
+
 						List<String> positions = new ArrayList<>(column.size());
 						for (int i = 1; i <= column.size(); i++) positions.add(Integer.toString(i));
 						return (hasPrefix ? " ORDER BY " : "") + String.join(", ", positions);
 					}
-					
+
 					String[] groupedKeys = StringUtil.split(getGroup());
 					if (groupedKeys != null && groupedKeys.length > 0) idKey = groupedKeys[0];
 					Subquery<T, M, L> source = getFrom();
@@ -2763,7 +2763,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 						}
 					}
 				}
-				
+
 				if (StringUtil.isEmpty(idKey, true)) {
 					idKey = "id"; // ORDER BY NULL 不行，SQL Server 会报错，必须要有排序，才能使用 OFFSET FETCH，如果没有 idKey，请求中指定 @order 即可
 				}
@@ -2781,7 +2781,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 						}
 					}
 				}
-				
+
 				if (hasId == false) {
 					order += "," + idKey + "+";
 				}
@@ -2849,21 +2849,21 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		if (orders == null || orders.length < 1) {
 			return "";
 		}
-		
+
 		List<String> result = new ArrayList<>();
 		boolean isKingBaseSQLServer = isKingBaseSQLServer();
 		for (String item : orders) {
-			if ("rand()".equals(item)) { 
-				result.add(item); 
-				continue; 
+			if ("rand()".equals(item)) {
+				result.add(item);
+				continue;
 			}
-			
+
 			String key = item.endsWith("+") || item.endsWith("-") ? item.substring(0, item.length() - 1) : item;
 			boolean valid = isKingBaseSQLServer ? StringUtil.isName(key) || ! isPrepared() : key.matches("[A-Za-z_][A-Za-z0-9_]*");
 			if (! valid) {
 				throw new IllegalArgumentException("Invalid JOIN order key: " + key);
 			}
-			
+
 			String output = key;
 			if (columns != null) {
 				for (String projection : columns) {
@@ -2873,10 +2873,10 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 					}
 				}
 			}
-			
+
 			result.add(gainKey(output) + (item.endsWith("-") ? " DESC " : item.endsWith("+") ? " ASC " : ""));
 		}
-		
+
 		return String.join(",", result);
 	}
 
@@ -2905,13 +2905,13 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		if (columns == null || ! columns.contains(idKey)) {
 			return false;
 		}
-		
+
 		for (String column : columns) {
 			if (! StringUtil.isName(column)) {
 				return false;
 			}
 		}
-		
+
 		return true;
 	}
 
@@ -2974,7 +2974,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				}
 
 				putWarnIfNeed(JSONMap.KEY_RAW, "@raw:value 的 value 中 "
-							+ key + " 不合法！对应的 " + key + ":value 中 value 值 " + value + " 未在后端 RAW_MAP 中配置 ！");
+						+ key + " 不合法！对应的 " + key + ":value 中 value 值 " + value + " 未在后端 RAW_MAP 中配置 ！");
 			}
 			else if (rawSQL.isEmpty()) {
 				return (String) value;
@@ -3024,204 +3024,204 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		String q = getQuote();
 
 		switch (getMethod()) {
-		case HEAD:
-		case HEADS: //StringUtil.isEmpty(column, true) || column.contains(",") 时SQL.count(column)会return "*"
-			if (isPrepared() && column != null) {
+			case HEAD:
+			case HEADS: //StringUtil.isEmpty(column, true) || column.contains(",") 时SQL.count(column)会return "*"
+				if (isPrepared() && column != null) {
+					List<String> raw = getRaw();
+					boolean containRaw = raw != null && raw.contains(KEY_COLUMN);
+
+					for (String c : column) {
+						if (containRaw) {
+							// 由于 HashMap 对 key 做了 hash 处理，所以 get 比 containsValue 更快
+							if ("".equals(RAW_MAP.get(c)) || RAW_MAP.containsValue(c)) {  // newSQLConfig<T, M, L> 提前处理好的
+								//排除@raw中的值，以避免使用date_format(date,'%Y-%m-%d %H:%i:%s') 时,冒号的解析出错
+								//column.remove(c);
+								continue;
+							}
+						}
+
+						int index = c.lastIndexOf(":"); //StringUtil.split返回数组中，子项不会有null
+						String origin = index < 0 ? c : c.substring(0, index);
+						String alias = index < 0 ? null : c.substring(index + 1);
+
+						if (alias != null && StringUtil.isName(alias) == false) {
+							throw new IllegalArgumentException("HEAD请求: 字符 " + alias
+									+ " 不合法！预编译模式下 @column:value 中 value里面用 , 分割的每一项"
+									+ " column:alias 中 column 必须是1个单词！如果有alias，则alias也必须为1个单词！并且不要有多余的空格！");
+						}
+
+						if (StringUtil.isName(origin) == false) {
+							int start = origin.indexOf("(");
+							if (start < 0 || origin.lastIndexOf(")") <= start) {
+								throw new IllegalArgumentException("HEAD请求: 字符" + origin
+										+ " 不合法！预编译模式下 @column:value 中 value里面用 , 分割的每一项"
+										+ " column:alias 中 column 必须是1个单词！"
+										+ "如果有alias，则 alias 也必须为1个单词！并且不要有多余的空格！");
+							}
+
+							if (start > 0 && StringUtil.isName(origin.substring(0, start)) == false) {
+								throw new IllegalArgumentException("HEAD请求: 字符 " + origin.substring(0, start)
+										+ " 不合法！预编译模式下 @column:value 中 value里面用 , 分割的每一项"
+										+ " column:alias 中 column 必须是1个单词！如果有alias，则alias也必须为1个单词！并且不要有多余的空格！");
+							}
+						}
+					}
+				}
+
+				boolean onlyOne = column != null && column.size() == 1;
+				String c0 = onlyOne ? column.get(0) : null;
+
+				if (onlyOne) {
+					int index = c0 == null ? -1 : c0.lastIndexOf(":");
+					if (index > 0) {
+						c0 = c0.substring(0, index);
+					}
+
+					int start = c0 == null ? -1 : c0.indexOf("(");
+					int end = start <= 0 ? -1 : c0.lastIndexOf(")");
+					if (start > 0 && end > start) {
+						String fun = c0.substring(0, start);
+
+						// Invalid use of group function  SELECT count(max(`id`))  AS count  FROM `sys`.`Comment`
+						if (SQL_AGGREGATE_FUNCTION_MAP.containsKey(fun)) {
+							String group = getGroup();  // TODO 唯一 100% 兼容的可能只有 SELECT count(*) FROM (原语句) AS table
+							return StringUtil.isEmpty(group, true) ? "1" : "count(DISTINCT " + group + ")";
+						}
+
+						String[] args = start == end - 1 ? null : StringUtil.split(c0.substring(start + 1, end));
+						if (args != null && args.length > 0) {
+							List<String> raw = getRaw();
+							boolean containRaw = raw != null && raw.contains(KEY_COLUMN);
+							c0 = parseSQLExpression(KEY_COLUMN, c0, containRaw, false, null);
+						}
+
+						return "count(" + c0 + ")" + as + q + JSONResponse.KEY_COUNT + q;
+					}
+				}
+
+				return "count(" + (onlyOne ? gainKey(c0) : "*") + ")" + as + q + JSONResponse.KEY_COUNT + q;
+			//			return SQL.count(onlyOne && StringUtil.isName(column.get(0)) ? getKey(column.get(0)) : "*");
+			case POST:
+				if (column == null || column.isEmpty()) {
+					throw new IllegalArgumentException("POST 请求必须在Table内设置要保存的 key:value ！");
+				}
+
+				String s = "";
+				boolean pfirst = true;
+				for (String c : column) {
+					if (isPrepared() && StringUtil.isName(c) == false) {
+						// 不能通过 ? 来代替，SELECT 'id','name' 返回的就是 id:"id", name:"name"，而不是数据库里的值！
+						throw new IllegalArgumentException("POST请求: 每一个 key:value 中的key都必须是1个单词！");
+					}
+					s += ((pfirst ? "" : ",") + gainKey(c));
+
+					pfirst = false;
+				}
+
+				return "(" + s + ")";
+			case GET:
+			case GETS:
+				columnAliasExpressionMap = isKingBaseMySQL() ? new LinkedHashMap<>() : null;
+				kingbaseProjectionLabels = null;
+				kingbaseMySQLLocalDateTimeAliases = null;
+				kingbaseMySQLSumAliases = null;
+				kingbaseMySQLHavingOrderAliases = null;
+				String joinColumn = "";
+				if (joinList != null) {
+					boolean first = true;
+					for (Join<T, M, L> join : joinList) {
+						if (join.isAppJoin()) {
+							continue;
+						}
+
+						SQLConfig<T, M, L> ocfg = join.getOnConfig();
+						boolean isEmpty = ocfg == null || ocfg.getColumn() == null;
+						boolean isLeftOrRightJoin = join.isLeftOrRightJoin();
+
+						if (isEmpty && isLeftOrRightJoin) {
+							// 改为 SELECT  ViceTable.* 解决 SELECT sum(ViceTable.id)
+							// LEFT/RIGHT JOIN (SELECT sum(id) FROM ViceTable...) AS ViceTable
+							// 不仅导致 SQL 函数重复计算，还有时导致 SQL 报错或对应字段未返回
+							joinColumn += (first ? "" : ", ") + q + SQLConfig.gainSQLAlias(join.getTable(), join.getAlias()) + q + ".*";
+							first = false;
+						} else {
+							SQLConfig<T, M, L> cfg = isLeftOrRightJoin == false && isEmpty ? join.getJoinConfig() : ocfg;
+							if (cfg != null) {
+								cfg.setMain(false).setKeyPrefix(true);
+								//if (StringUtil.isEmpty(cfg.getAlias(), true)) {
+								//	cfg.setAlias(cfg.getTable());
+								//}
+
+								String c = ((AbstractSQLConfig<?, ?, ?>) cfg).gainColumnString(true);
+								if (StringUtil.isNotEmpty(c, true)) {
+									joinColumn += (first ? "" : ", ") + c;
+									first = false;
+								}
+							}
+						}
+
+						inSQLJoin = true;
+					}
+				}
+
+				String tableAlias = q + gainSQLAlias() + q;
+				//	String c = StringUtil.getString(column); //id,name;json_length(contactIdList):contactCount;...
+
+				String[] keys = column == null ? null : column.toArray(new String[]{}); //StringUtil.split(c, ";");
+				if (keys == null || keys.length <= 0) {
+
+					boolean noColumn = column != null && inSQLJoin;
+					String mc = isKeyPrefix() ? (noColumn ? "" : tableAlias + ".*") : (noColumn ? "" : "*");
+
+					return StringUtil.concat(mc, joinColumn, ", ", true);
+				}
+
 				List<String> raw = getRaw();
 				boolean containRaw = raw != null && raw.contains(KEY_COLUMN);
 
-				for (String c : column) {
-					if (containRaw) {
-						// 由于 HashMap 对 key 做了 hash 处理，所以 get 比 containsValue 更快
-						if ("".equals(RAW_MAP.get(c)) || RAW_MAP.containsValue(c)) {  // newSQLConfig<T, M, L> 提前处理好的
-							//排除@raw中的值，以避免使用date_format(date,'%Y-%m-%d %H:%i:%s') 时,冒号的解析出错
-							//column.remove(c);
+				//...;fun0(arg0,arg1,...):fun0;fun1(arg0,arg1,...):fun1;...
+				for (int i = 0; i < keys.length; i++) {
+					String expression = keys[i];  //fun(arg0,arg1,...)
+
+					if (containRaw) {  // 由于 HashMap 对 key 做了 hash 处理，所以 get 比 containsValue 更快
+						if ("".equals(RAW_MAP.get(expression)) || RAW_MAP.containsValue(expression)) {  // newSQLConfig<T, M, L> 提前处理好的
+							continue;
+						}
+
+						// 简单点， 后台配置就带上 AS
+						int index = expression.lastIndexOf(":");
+						String alias = expression.substring(index+1);
+						boolean hasAlias = StringUtil.isName(alias);
+						String pre = index > 0 && hasAlias ? expression.substring(0, index) : expression;
+						if (RAW_MAP.containsValue(pre) || "".equals(RAW_MAP.get(pre))) {  // newSQLConfig<T, M, L> 提前处理好的
+							keys[i] = pre + (hasAlias ? gainAs() + q + alias + q : "");
 							continue;
 						}
 					}
 
-					int index = c.lastIndexOf(":"); //StringUtil.split返回数组中，子项不会有null
-					String origin = index < 0 ? c : c.substring(0, index);
-					String alias = index < 0 ? null : c.substring(index + 1);
-
-					if (alias != null && StringUtil.isName(alias) == false) {
-						throw new IllegalArgumentException("HEAD请求: 字符 " + alias
-								+ " 不合法！预编译模式下 @column:value 中 value里面用 , 分割的每一项"
-								+ " column:alias 中 column 必须是1个单词！如果有alias，则alias也必须为1个单词！并且不要有多余的空格！");
+					if (expression.length() > 100) {
+						throw new UnsupportedOperationException("@column:value 的 value 中字符串 " + expression + " 不合法！"
+								+ "不允许传超过 100 个字符的函数或表达式！请用 @raw 简化传参！");
 					}
-
-					if (StringUtil.isName(origin) == false) {
-						int start = origin.indexOf("(");
-						if (start < 0 || origin.lastIndexOf(")") <= start) {
-							throw new IllegalArgumentException("HEAD请求: 字符" + origin
-									+ " 不合法！预编译模式下 @column:value 中 value里面用 , 分割的每一项"
-									+ " column:alias 中 column 必须是1个单词！"
-									+ "如果有alias，则 alias 也必须为1个单词！并且不要有多余的空格！");
-						}
-
-						if (start > 0 && StringUtil.isName(origin.substring(0, start)) == false) {
-							throw new IllegalArgumentException("HEAD请求: 字符 " + origin.substring(0, start)
-									+ " 不合法！预编译模式下 @column:value 中 value里面用 , 分割的每一项"
-									+ " column:alias 中 column 必须是1个单词！如果有alias，则alias也必须为1个单词！并且不要有多余的空格！");
+					keys[i] = parseSQLExpression(KEY_COLUMN, expression, containRaw, true
+							, "@column:\"column0,column1:alias1;function0(arg0,arg1,...);function1(...):alias2...\"");
+					if (columnAliasExpressionMap != null) {
+						int aliasIndex = expression.lastIndexOf(':');
+						String alias = aliasIndex < 0 ? null : expression.substring(aliasIndex + 1);
+						if (aliasIndex > 0 && StringUtil.isName(alias)) {
+							columnAliasExpressionMap.put(alias, expression.substring(0, aliasIndex));
 						}
 					}
 				}
-			}
 
-			boolean onlyOne = column != null && column.size() == 1;
-			String c0 = onlyOne ? column.get(0) : null;
-
-			if (onlyOne) {
-				int index = c0 == null ? -1 : c0.lastIndexOf(":");
-				if (index > 0) {
-					c0 = c0.substring(0, index);
-				}
-
-				int start = c0 == null ? -1 : c0.indexOf("(");
-				int end = start <= 0 ? -1 : c0.lastIndexOf(")");
-				if (start > 0 && end > start) {
-					String fun = c0.substring(0, start);
-
-					// Invalid use of group function  SELECT count(max(`id`))  AS count  FROM `sys`.`Comment`
-					if (SQL_AGGREGATE_FUNCTION_MAP.containsKey(fun)) {
-						String group = getGroup();  // TODO 唯一 100% 兼容的可能只有 SELECT count(*) FROM (原语句) AS table
-						return StringUtil.isEmpty(group, true) ? "1" : "count(DISTINCT " + group + ")";
-					}
-
-					String[] args = start == end - 1 ? null : StringUtil.split(c0.substring(start + 1, end));
-					if (args != null && args.length > 0) {
-						List<String> raw = getRaw();
-						boolean containRaw = raw != null && raw.contains(KEY_COLUMN);
-						c0 = parseSQLExpression(KEY_COLUMN, c0, containRaw, false, null);
-					}
-
-					return "count(" + c0 + ")" + as + q + JSONResponse.KEY_COUNT + q;
-				}
-			}
-
-			return "count(" + (onlyOne ? gainKey(c0) : "*") + ")" + as + q + JSONResponse.KEY_COUNT + q;
-			//			return SQL.count(onlyOne && StringUtil.isName(column.get(0)) ? getKey(column.get(0)) : "*");
-		case POST:
-			if (column == null || column.isEmpty()) {
-				throw new IllegalArgumentException("POST 请求必须在Table内设置要保存的 key:value ！");
-			}
-
-			String s = "";
-			boolean pfirst = true;
-			for (String c : column) {
-				if (isPrepared() && StringUtil.isName(c) == false) {
-					// 不能通过 ? 来代替，SELECT 'id','name' 返回的就是 id:"id", name:"name"，而不是数据库里的值！
-					throw new IllegalArgumentException("POST请求: 每一个 key:value 中的key都必须是1个单词！");
-				}
-				s += ((pfirst ? "" : ",") + gainKey(c));
-
-				pfirst = false;
-			}
-
-			return "(" + s + ")";
-		case GET:
-		case GETS:
-			columnAliasExpressionMap = isKingBaseMySQL() ? new LinkedHashMap<>() : null;
-			kingbaseProjectionLabels = null;
-			kingbaseMySQLLocalDateTimeAliases = null;
-			kingbaseMySQLSumAliases = null;
-			kingbaseMySQLHavingOrderAliases = null;
-			String joinColumn = "";
-			if (joinList != null) {
-				boolean first = true;
-				for (Join<T, M, L> join : joinList) {
-					if (join.isAppJoin()) {
-						continue;
-					}
-
-					SQLConfig<T, M, L> ocfg = join.getOnConfig();
-					boolean isEmpty = ocfg == null || ocfg.getColumn() == null;
-					boolean isLeftOrRightJoin = join.isLeftOrRightJoin();
-
-					if (isEmpty && isLeftOrRightJoin) {
-						// 改为 SELECT  ViceTable.* 解决 SELECT sum(ViceTable.id)
-						// LEFT/RIGHT JOIN (SELECT sum(id) FROM ViceTable...) AS ViceTable
-						// 不仅导致 SQL 函数重复计算，还有时导致 SQL 报错或对应字段未返回
-						joinColumn += (first ? "" : ", ") + q + SQLConfig.gainSQLAlias(join.getTable(), join.getAlias()) + q + ".*";
-						first = false;
-					} else {
-						SQLConfig<T, M, L> cfg = isLeftOrRightJoin == false && isEmpty ? join.getJoinConfig() : ocfg;
-						if (cfg != null) {
-							cfg.setMain(false).setKeyPrefix(true);
-							//if (StringUtil.isEmpty(cfg.getAlias(), true)) {
-							//	cfg.setAlias(cfg.getTable());
-							//}
-
-							String c = ((AbstractSQLConfig<?, ?, ?>) cfg).gainColumnString(true);
-							if (StringUtil.isNotEmpty(c, true)) {
-								joinColumn += (first ? "" : ", ") + c;
-								first = false;
-							}
-						}
-					}
-
-					inSQLJoin = true;
-				}
-			}
-
-			String tableAlias = q + gainSQLAlias() + q;
-			//	String c = StringUtil.getString(column); //id,name;json_length(contactIdList):contactCount;...
-
-			String[] keys = column == null ? null : column.toArray(new String[]{}); //StringUtil.split(c, ";");
-			if (keys == null || keys.length <= 0) {
-
-				boolean noColumn = column != null && inSQLJoin;
-				String mc = isKeyPrefix() ? (noColumn ? "" : tableAlias + ".*") : (noColumn ? "" : "*");
-
-				return StringUtil.concat(mc, joinColumn, ", ", true);
-			}
-
-			List<String> raw = getRaw();
-			boolean containRaw = raw != null && raw.contains(KEY_COLUMN);
-
-			//...;fun0(arg0,arg1,...):fun0;fun1(arg0,arg1,...):fun1;...
-			for (int i = 0; i < keys.length; i++) {
-				String expression = keys[i];  //fun(arg0,arg1,...)
-
-				if (containRaw) {  // 由于 HashMap 对 key 做了 hash 处理，所以 get 比 containsValue 更快
-					if ("".equals(RAW_MAP.get(expression)) || RAW_MAP.containsValue(expression)) {  // newSQLConfig<T, M, L> 提前处理好的
-						continue;
-					}
-
-					// 简单点， 后台配置就带上 AS
-					int index = expression.lastIndexOf(":");
-					String alias = expression.substring(index+1);
-					boolean hasAlias = StringUtil.isName(alias);
-					String pre = index > 0 && hasAlias ? expression.substring(0, index) : expression;
-					if (RAW_MAP.containsValue(pre) || "".equals(RAW_MAP.get(pre))) {  // newSQLConfig<T, M, L> 提前处理好的
-						keys[i] = pre + (hasAlias ? gainAs() + q + alias + q : "");
-						continue;
-					}
-				}
-
-				if (expression.length() > 100) {
-					throw new UnsupportedOperationException("@column:value 的 value 中字符串 " + expression + " 不合法！"
-							+ "不允许传超过 100 个字符的函数或表达式！请用 @raw 简化传参！");
-				}
-				keys[i] = parseSQLExpression(KEY_COLUMN, expression, containRaw, true
-						, "@column:\"column0,column1:alias1;function0(arg0,arg1,...);function1(...):alias2...\"");
-				if (columnAliasExpressionMap != null) {
-					int aliasIndex = expression.lastIndexOf(':');
-					String alias = aliasIndex < 0 ? null : expression.substring(aliasIndex + 1);
-					if (aliasIndex > 0 && StringUtil.isName(alias)) {
-						columnAliasExpressionMap.put(alias, expression.substring(0, aliasIndex));
-					}
-				}
-			}
-
-			String c = StringUtil.get(keys);
-			c = c + (StringUtil.isEmpty(joinColumn, true) ? "" : ", " + joinColumn);//不能在这里改，后续还要用到:
-			return isMain() && isDistinct() ? PREFIX_DISTINCT + c : c;
-		default:
-			throw new UnsupportedOperationException(
-					"服务器内部错误：getColumnString 不支持 " + RequestMethod.getName(getMethod())
-					+ " 等 [GET,GETS,HEAD,HEADS,POST] 外的ReuqestMethod！"
-					);
+				String c = StringUtil.get(keys);
+				c = c + (StringUtil.isEmpty(joinColumn, true) ? "" : ", " + joinColumn);//不能在这里改，后续还要用到:
+				return isMain() && isDistinct() ? PREFIX_DISTINCT + c : c;
+			default:
+				throw new UnsupportedOperationException(
+						"服务器内部错误：getColumnString 不支持 " + RequestMethod.getName(getMethod())
+								+ " 等 [GET,GETS,HEAD,HEADS,POST] 外的ReuqestMethod！"
+				);
 		}
 	}
 
@@ -3322,7 +3322,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 					if (dateArgs == null || dateArgs.length != 2) {
 						throw new IllegalArgumentException("SQL Server DATE_FORMAT requires a date and a literal format");
 					}
-					
+
 					String format = dateArgs[1];
 					if (format.startsWith("'") && format.endsWith("'") && format.length() >= 2) {
 						format = format.substring(1, format.length() - 1);
@@ -3367,7 +3367,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				if (allowAlias && KEY_COLUMN.equals(key) && StringUtil.isEmpty(alias, true) && isKingBaseMySQL()) {
 					nativeOrigin = gainKingbaseLiteralResponseLabel(nativeOrigin, functionParameterStart);
 				}
-				
+
 				String origin = gainSQLFunctionExpression(fun, ckeys, distinct, suffix);
 				String responseAlias = gainKingbaseMySQLAggregateResponseAlias(key, fun, nativeOrigin, suffix, alias, allowAlias);
 				if (isKingBaseSQLServer && allowAlias && KEY_COLUMN.equals(key) && StringUtil.isEmpty(responseAlias, true)) {
@@ -3379,7 +3379,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 					}
 				}
 				expression = origin + (StringUtil.isEmpty(responseAlias, true) ? "" : (
-					gainAs() + quote + (isKingBaseCompatibilityMode() ? responseAlias.replace(quote, quote + quote) : responseAlias) + quote
+						gainAs() + quote + (isKingBaseCompatibilityMode() ? responseAlias.replace(quote, quote + quote) : responseAlias) + quote
 				));
 			}
 			else {
@@ -3454,16 +3454,16 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	 * markers also retain the native MySQL result type and timestamp formatting.
 	 */
 	protected String gainKingbaseMySQLAggregateResponseAlias(String key, String function,
-			String origin, String suffix, String alias, boolean allowAlias) {
+															 String origin, String suffix, String alias, boolean allowAlias) {
 		if (! (allowAlias && KEY_COLUMN.equals(key) && isKingBaseMySQL())) {
 			return alias;
 		}
-		
+
 		boolean isDateFun = "timestamp".equalsIgnoreCase(function) || isMySQLDateArithmeticFunction(function);
 		if (isDateFun && StringUtil.isNotEmpty(suffix, true)) {
 			return alias;
 		}
-		
+
 		String label = StringUtil.isNotEmpty(alias, true) ? alias : origin;
 		if (isDateFun && StringUtil.isNotEmpty(label, true)) {
 			if (kingbaseMySQLLocalDateTimeAliases == null) {
@@ -3483,7 +3483,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				return rememberKingbaseProjectionLabel(label); // Keep the SQL identifier short and stable across prepared and literal generation.
 			}
 		}
-		
+
 		return label;
 	}
 
@@ -3517,13 +3517,13 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				|| ! (config.isKingBaseMySQL() || config.isKingBaseSQLServer())) {
 			return label;
 		}
-		
+
 		AbstractSQLConfig<?, ?, ?> sqlConfig = (AbstractSQLConfig<?, ?, ?>) config;
 		Map<String, String> labels = sqlConfig.kingbaseProjectionLabels;
 		if (labels != null && labels.containsKey(label)) {
 			return labels.get(label);
 		}
-		
+
 		// A derived table or a JOIN wildcard can forward the generated SQL alias.
 		Subquery<?, ?, ?> source = config.getFrom();
 		if (source != null) {
@@ -3532,24 +3532,24 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				return restored;
 			}
 		}
-		
+
 		List<? extends Join<?, ?, ?>> joins = config.getJoinList();
 		if (joins != null) for (Join<?, ?, ?> join : joins) {
 			if (join == null || join.isAppJoin()) {
 				continue;
 			}
-			
+
 			String restored = restoreKingbaseProjectionLabel(join.getOnConfig(), label);
 			if (! label.equals(restored)) {
 				return restored;
 			}
-			
+
 			restored = restoreKingbaseProjectionLabel(join.getJoinConfig(), label);
 			if (! label.equals(restored)) {
 				return restored;
 			}
 		}
-		
+
 		return label;
 	}
 
@@ -3582,7 +3582,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				label.append(ch);
 				continue;
 			}
-			
+
 			Object value = getPreparedValueList().get(parameter++);
 			if (value == null || value instanceof Number) {
 				label.append(value);
@@ -3590,7 +3590,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				label.append('\'').append(value.toString().replace("\\", "\\\\").replace("'", "\\'")).append('\'');
 			}
 		}
-		
+
 		return label.toString();
 	}
 
@@ -3987,21 +3987,21 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			//			}
 
 			switch (cache) {
-			case "0":
-			case JSONMap.CACHE_ALL_STRING:
-				cache2 = JSONMap.CACHE_ALL;
-				break;
-			case "1":
-			case JSONMap.CACHE_ROM_STRING:
-				cache2 = JSONMap.CACHE_ROM;
-				break;
-			case "2":
-			case JSONMap.CACHE_RAM_STRING:
-				cache2 = JSONMap.CACHE_RAM;
-				break;
-			default:
-				throw new IllegalArgumentException(JSONMap.KEY_CACHE
-						+ ":value 中 value 的值不合法！必须在 [0,1,2] 或 [ALL, ROM, RAM] 内 !");
+				case "0":
+				case JSONMap.CACHE_ALL_STRING:
+					cache2 = JSONMap.CACHE_ALL;
+					break;
+				case "1":
+				case JSONMap.CACHE_ROM_STRING:
+					cache2 = JSONMap.CACHE_ROM;
+					break;
+				case "2":
+				case JSONMap.CACHE_RAM_STRING:
+					cache2 = JSONMap.CACHE_RAM;
+					break;
+				default:
+					throw new IllegalArgumentException(JSONMap.KEY_CACHE
+							+ ":value 中 value 的值不合法！必须在 [0,1,2] 或 [ALL, ROM, RAM] 内 !");
 			}
 		}
 		return cache2;
@@ -4137,23 +4137,23 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				|| isKingBase() || isKingBaseOracle(), isPresto() || isTrino());
 	}
 	/**获取限制数量及偏移量
-	* @param page
-	* @param count
-	* @param isTSQL
-	* @param isOracle
-	* @return
-	*/
+	 * @param page
+	 * @param count
+	 * @param isTSQL
+	 * @param isOracle
+	 * @return
+	 */
 	public static String gainLimitString(int page, int count, boolean isTSQL, boolean isOracle) {
 		return gainLimitString(page, count, isTSQL, isOracle, false);
 	}
 	/**获取限制数量及偏移量
-	* @param page
-	* @param count
-	* @param isTSQL
-	* @param isOracle
-	* @param isPresto
-	* @return
-	*/
+	 * @param page
+	 * @param count
+	 * @param isTSQL
+	 * @param isOracle
+	 * @param isPresto
+	 * @return
+	 */
 	public static String gainLimitString(int page, int count, boolean isTSQL, boolean isOracle, boolean isPresto) {
 		int offset = getOffset(page, count);
 
@@ -4592,18 +4592,18 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 					if (last == ' ' || last == '(') {
 						if (next == ' ') {
 							throw new IllegalArgumentException(errPrefix + " 中字符 '" + s.substring(0, i + 1)
-							+ "' 不合法！非逻辑符 '!' 右边多了一个空格 ' ' ！非逻辑符 '!' " +
+									+ "' 不合法！非逻辑符 '!' 右边多了一个空格 ' ' ！非逻辑符 '!' " +
 									"右边不允许任何相邻空格 ' '，也不允许 ')' '&' '|' 中任何一个！");
 						}
 						if (next == ')' || next == '&' || next == '!') {
 							throw new IllegalArgumentException(errPrefix + " 中字符 '" + s.substring(0, i + 1)
-							+ "' 不合法！非逻辑符 '!' 右边多了一个字符 '"
+									+ "' 不合法！非逻辑符 '!' 右边多了一个字符 '"
 									+ next + "' ！非逻辑符 '!' 右边不允许任何相邻空格 ' '，也不允许 ')' '&' '|' 中任何一个！");
 						}
 						if (i > 0 && lastLogic <= 0 && last != '(') {
 							throw new IllegalArgumentException(errPrefix + " 中字符 '" + s.substring(i)
-							+ "' 不合法！左边缺少 & | 逻辑连接符！逻辑连接符 & | 左右必须各一个相邻空格！空格不能多也不能少！"
-							+ "不允许首尾有空格，也不允许连续空格！左括号 ( 的右边 和 右括号 ) 的左边 都不允许有相邻空格！");
+									+ "' 不合法！左边缺少 & | 逻辑连接符！逻辑连接符 & | 左右必须各一个相邻空格！空格不能多也不能少！"
+									+ "不允许首尾有空格，也不允许连续空格！左括号 ( 的右边 和 右括号 ) 的左边 都不允许有相邻空格！");
 						}
 					}
 
@@ -4622,14 +4622,14 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				else if (c == '(') {
 					if (key.isEmpty() == false || (i > 0 && lastLogic <= 0 && last != '(')) {
 						throw new IllegalArgumentException(errPrefix + " 中字符 '" + s.substring(i)
-						+ "' 不合法！左边缺少 & | 逻辑连接符！逻辑连接符 & | 左右必须各一个相邻空格！空格不能多也不能少！"
-						+ "不允许首尾有空格，也不允许连续空格！左括号 ( 的右边 和 右括号 ) 的左边 都不允许有相邻空格！");
+								+ "' 不合法！左边缺少 & | 逻辑连接符！逻辑连接符 & | 左右必须各一个相邻空格！空格不能多也不能少！"
+								+ "不允许首尾有空格，也不允许连续空格！左括号 ( 的右边 和 右括号 ) 的左边 都不允许有相邻空格！");
 					}
 
 					depth ++;
 					if (depth > maxDepth && maxDepth > 0) {
 						throw new IllegalArgumentException(errPrefix + " 中字符 '" + s.substring(0, i + 1)
-						+ "' 不合法！括号 (()) 嵌套层级 " + depth + " 已超过最大值，必须在 0-" + maxDepth + " 内！");
+								+ "' 不合法！括号 (()) 嵌套层级 " + depth + " 已超过最大值，必须在 0-" + maxDepth + " 内！");
 					}
 
 					result += c;
@@ -4640,7 +4640,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 					depth --;
 					if (depth < 0) {
 						throw new IllegalArgumentException(errPrefix + " 中字符 '" + s.substring(0, i + 1)
-						+ "' 不合法！左括号 ( 比 右括号 ) 少！数量必须相等从而完整闭合 (...) ！");
+								+ "' 不合法！左括号 ( 比 右括号 ) 少！数量必须相等从而完整闭合 (...) ！");
 					}
 
 					result += c;
@@ -4724,7 +4724,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	 * @throws Exception
 	 */
 	public String getWhereString(boolean hasPrefix, RequestMethod method, Map<String, Object> where
-		, Map<String, List<String>> combine, List<Join<T, M, L>> joinList, boolean verifyName) throws Exception {
+			, Map<String, List<String>> combine, List<Join<T, M, L>> joinList, boolean verifyName) throws Exception {
 		Set<Entry<String, List<String>>> combineSet = combine == null ? null : combine.entrySet();
 		if (combineSet == null || combineSet.isEmpty()) {
 			Log.w(TAG, "getWhereString  combineSet == null || combineSet.isEmpty() >> return \"\";");
@@ -4811,128 +4811,128 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				String jt = j.getJoinType();
 
 				switch (jt) {
-				case "*": // CROSS JOIN
-				case "@": // APP JOIN
-				case "<": // LEFT JOIN
-				case ">": // RIGHT JOIN
-					outerConfig = j.getOuterConfig();
-					if (outerConfig == null){
-						break;
-					}
-					boolean isMain1 = outerConfig.isMain();
-					outerConfig.setMain(false).setPrepared(isPrepared()).setPreparedValueList(new ArrayList<Object>());
-					String outerWhere = outerConfig.gainWhereString(false);
-
-					int logic1 = Logic.getType(jt);
-					newWs += " ( "
-							+ gainCondition(
-							Logic.isNot(logic1),
-							ws
-									+ ( isWsEmpty ? "" : (Logic.isAnd(logic1) ? AND : OR) )
-									+ " ( " + outerWhere + " ) "
-					)
-							+ " ) ";
-					newPvl.addAll(pvl);
-					newPvl.addAll(outerConfig.getPreparedValueList());
-
-					changed = true;
-					break;
-
-				case "&": // INNER JOIN: A & B
-				case "":  // FULL JOIN: A | B
-				case "|": // FULL JOIN: A | B
-				case "!": // OUTER JOIN: ! (A | B)
-				case "^": // SIDE JOIN: ! (A & B)
-				case "(": // ANTI JOIN: A & ! B
-				case ")": // FOREIGN JOIN: B & ! A
-				case "~": // ASOF JOIN: B ~= A
-					jc = j.getJoinConfig();
-					boolean isMain = jc.isMain();
-					jc.setMain(false).setPrepared(isPrepared()).setPreparedValueList(new ArrayList<Object>());
-					js = jc.gainWhereString(false);
-					jc.setMain(isMain);
-
-					boolean isOuterJoin = "!".equals(jt);
-					boolean isSideJoin = "^".equals(jt);
-					boolean isAntiJoin = "(".equals(jt);
-					boolean isForeignJoin = ")".equals(jt);
-					//boolean isWsEmpty = StringUtil.isEmpty(ws, true);
-
-					if (isWsEmpty) {
-						if (isOuterJoin) { // ! OUTER JOIN: ! (A | B)
-							throw new NotExistException("no result for ! OUTER JOIN( ! (A | B) ) when A or B is empty!");
+					case "*": // CROSS JOIN
+					case "@": // APP JOIN
+					case "<": // LEFT JOIN
+					case ">": // RIGHT JOIN
+						outerConfig = j.getOuterConfig();
+						if (outerConfig == null){
+							break;
 						}
-						if (isForeignJoin) { // ) FOREIGN JOIN: B & ! A
-							throw new NotExistException("no result for ) FOREIGN JOIN( B & ! A ) when A is empty!");
-						}
-					}
+						boolean isMain1 = outerConfig.isMain();
+						outerConfig.setMain(false).setPrepared(isPrepared()).setPreparedValueList(new ArrayList<Object>());
+						String outerWhere = outerConfig.gainWhereString(false);
 
-					if (StringUtil.isEmpty(js, true)) {
-						if (isOuterJoin) { // ! OUTER JOIN: ! (A | B)
-							throw new NotExistException("no result for ! OUTER JOIN( ! (A | B) ) when A or B is empty!");
-						}
-						if (isAntiJoin) { // ( ANTI JOIN: A & ! B
-							throw new NotExistException("no result for ( ANTI JOIN( A & ! B ) when B is empty!");
-						}
-
-						if (isWsEmpty) {
-							if (isSideJoin) {
-								throw new NotExistException("no result for ^ SIDE JOIN( ! (A & B) ) when both A and B are empty!");
-							}
-						}
-						else {
-							if (isSideJoin || isForeignJoin) {
-								newWs += " ( " + gainCondition(true, ws) + " ) ";
-
-								newPvl.addAll(pvl);
-								newPvl.addAll(jc.getPreparedValueList());
-								changed = true;
-							}
-						}
-
-						continue;
-					}
-
-					if (StringUtil.isNotEmpty(newWs, true)) {
-						newWs += AND;
-					}
-
-					if (isAntiJoin) { // ( ANTI JOIN: A & ! B
-						newWs += " ( " + ( isWsEmpty ? "" : ws + AND ) + NOT + " ( " + js + " ) " + " ) ";
-					}
-					else if (isForeignJoin) { // ) FOREIGN JOIN: (! A) & B  // preparedValueList.add 不好反过来  B & ! A
-						newWs += " ( " + NOT + " ( " + ws + " ) ) " + AND + " ( " + js + " ) ";
-					}
-					else if (isSideJoin) { // ^ SIDE JOIN:  ! (A & B)
-						//MySQL 因为 NULL 值处理问题，(A & ! B) | (B & ! A) 与 ! (A & B) 返回结果不一样，后者往往更多
-						newWs += " ( " + gainCondition(
-								true,
-								( isWsEmpty ? "" : ws + AND ) + " ( " + js + " ) "
-								) + " ) ";
-					}
-					else {  // & INNER JOIN: A & B; | FULL JOIN: A | B; OUTER JOIN: ! (A | B)
-						int logic = Logic.getType(jt);
+						int logic1 = Logic.getType(jt);
 						newWs += " ( "
 								+ gainCondition(
-										Logic.isNot(logic),
-										ws
-										+ ( isWsEmpty ? "" : (Logic.isAnd(logic) ? AND : OR) )
-										+ " ( " + js + " ) "
-										)
+								Logic.isNot(logic1),
+								ws
+										+ ( isWsEmpty ? "" : (Logic.isAnd(logic1) ? AND : OR) )
+										+ " ( " + outerWhere + " ) "
+						)
 								+ " ) ";
-					}
+						newPvl.addAll(pvl);
+						newPvl.addAll(outerConfig.getPreparedValueList());
 
-					newPvl.addAll(pvl);
-					newPvl.addAll(jc.getPreparedValueList());
+						changed = true;
+						break;
 
-					changed = true;
-					break;
-				default:
-					throw new UnsupportedOperationException(
-							"join:value 中 value 里的 " + jt + "/" + j.getPath()
-							+ "错误！不支持 " + jt + " 等 [ @ APP, < LEFT, > RIGHT, * CROSS"
-							+ ", & INNER, | FULL, ! OUTER, ^ SIDE, ( ANTI, ) FOREIGN, ~ ASOF ] 之外的 JOIN 类型 !"
-							);
+					case "&": // INNER JOIN: A & B
+					case "":  // FULL JOIN: A | B
+					case "|": // FULL JOIN: A | B
+					case "!": // OUTER JOIN: ! (A | B)
+					case "^": // SIDE JOIN: ! (A & B)
+					case "(": // ANTI JOIN: A & ! B
+					case ")": // FOREIGN JOIN: B & ! A
+					case "~": // ASOF JOIN: B ~= A
+						jc = j.getJoinConfig();
+						boolean isMain = jc.isMain();
+						jc.setMain(false).setPrepared(isPrepared()).setPreparedValueList(new ArrayList<Object>());
+						js = jc.gainWhereString(false);
+						jc.setMain(isMain);
+
+						boolean isOuterJoin = "!".equals(jt);
+						boolean isSideJoin = "^".equals(jt);
+						boolean isAntiJoin = "(".equals(jt);
+						boolean isForeignJoin = ")".equals(jt);
+						//boolean isWsEmpty = StringUtil.isEmpty(ws, true);
+
+						if (isWsEmpty) {
+							if (isOuterJoin) { // ! OUTER JOIN: ! (A | B)
+								throw new NotExistException("no result for ! OUTER JOIN( ! (A | B) ) when A or B is empty!");
+							}
+							if (isForeignJoin) { // ) FOREIGN JOIN: B & ! A
+								throw new NotExistException("no result for ) FOREIGN JOIN( B & ! A ) when A is empty!");
+							}
+						}
+
+						if (StringUtil.isEmpty(js, true)) {
+							if (isOuterJoin) { // ! OUTER JOIN: ! (A | B)
+								throw new NotExistException("no result for ! OUTER JOIN( ! (A | B) ) when A or B is empty!");
+							}
+							if (isAntiJoin) { // ( ANTI JOIN: A & ! B
+								throw new NotExistException("no result for ( ANTI JOIN( A & ! B ) when B is empty!");
+							}
+
+							if (isWsEmpty) {
+								if (isSideJoin) {
+									throw new NotExistException("no result for ^ SIDE JOIN( ! (A & B) ) when both A and B are empty!");
+								}
+							}
+							else {
+								if (isSideJoin || isForeignJoin) {
+									newWs += " ( " + gainCondition(true, ws) + " ) ";
+
+									newPvl.addAll(pvl);
+									newPvl.addAll(jc.getPreparedValueList());
+									changed = true;
+								}
+							}
+
+							continue;
+						}
+
+						if (StringUtil.isNotEmpty(newWs, true)) {
+							newWs += AND;
+						}
+
+						if (isAntiJoin) { // ( ANTI JOIN: A & ! B
+							newWs += " ( " + ( isWsEmpty ? "" : ws + AND ) + NOT + " ( " + js + " ) " + " ) ";
+						}
+						else if (isForeignJoin) { // ) FOREIGN JOIN: (! A) & B  // preparedValueList.add 不好反过来  B & ! A
+							newWs += " ( " + NOT + " ( " + ws + " ) ) " + AND + " ( " + js + " ) ";
+						}
+						else if (isSideJoin) { // ^ SIDE JOIN:  ! (A & B)
+							//MySQL 因为 NULL 值处理问题，(A & ! B) | (B & ! A) 与 ! (A & B) 返回结果不一样，后者往往更多
+							newWs += " ( " + gainCondition(
+									true,
+									( isWsEmpty ? "" : ws + AND ) + " ( " + js + " ) "
+							) + " ) ";
+						}
+						else {  // & INNER JOIN: A & B; | FULL JOIN: A | B; OUTER JOIN: ! (A | B)
+							int logic = Logic.getType(jt);
+							newWs += " ( "
+									+ gainCondition(
+									Logic.isNot(logic),
+									ws
+											+ ( isWsEmpty ? "" : (Logic.isAnd(logic) ? AND : OR) )
+											+ " ( " + js + " ) "
+							)
+									+ " ) ";
+						}
+
+						newPvl.addAll(pvl);
+						newPvl.addAll(jc.getPreparedValueList());
+
+						changed = true;
+						break;
+					default:
+						throw new UnsupportedOperationException(
+								"join:value 中 value 里的 " + jt + "/" + j.getPath()
+										+ "错误！不支持 " + jt + " 等 [ @ APP, < LEFT, > RIGHT, * CROSS"
+										+ ", & INNER, | FULL, ! OUTER, ^ SIDE, ( ANTI, ) FOREIGN, ~ ASOF ] 之外的 JOIN 类型 !"
+						);
 				}
 			}
 
@@ -5010,29 +5010,29 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		String rawSQL = gainRawSQL(key, value);
 
 		switch (keyType) {
-		case 1:
-			return gainSearchString(key, column, value, rawSQL);
-		case -2:
-		case 2:
-			return gainRegExpString(key, column, value, keyType < 0, rawSQL);
-		case 3:
-			return gainBetweenString(key, column, value, rawSQL);
-		case 4:
-			return gainRangeString(key, column, value, rawSQL);
-		case 5:
-			return gainExistsString(key, column, value, rawSQL);
-		case 6:
-			return gainContainString(key, column, value, rawSQL);
-		case 7:
-			return gainCompareString(key, column, value, ">=", rawSQL);
-		case 8:
-			return gainCompareString(key, column, value, "<=", rawSQL);
-		case 9:
-			return gainCompareString(key, column, value, ">", rawSQL);
-		case 10:
-			return gainCompareString(key, column, value, "<", rawSQL);
-		default:  // TODO MySQL JSON类型的字段对比 key='[]' 会无结果！ key LIKE '[1, 2, 3]'  //TODO MySQL , 后面有空格！
-			return gainEqualString(key, column, value, rawSQL);
+			case 1:
+				return gainSearchString(key, column, value, rawSQL);
+			case -2:
+			case 2:
+				return gainRegExpString(key, column, value, keyType < 0, rawSQL);
+			case 3:
+				return gainBetweenString(key, column, value, rawSQL);
+			case 4:
+				return gainRangeString(key, column, value, rawSQL);
+			case 5:
+				return gainExistsString(key, column, value, rawSQL);
+			case 6:
+				return gainContainString(key, column, value, rawSQL);
+			case 7:
+				return gainCompareString(key, column, value, ">=", rawSQL);
+			case 8:
+				return gainCompareString(key, column, value, "<=", rawSQL);
+			case 9:
+				return gainCompareString(key, column, value, ">", rawSQL);
+			case 10:
+				return gainCompareString(key, column, value, "<", rawSQL);
+			default:  // TODO MySQL JSON类型的字段对比 key='[]' 会无结果！ key LIKE '[1, 2, 3]'  //TODO MySQL , 后面有空格！
+				return gainEqualString(key, column, value, rawSQL);
 		}
 	}
 
@@ -5070,7 +5070,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 					return "cast(" + gainKey(column) + " AS TEXT)" + (not ? " != " : " = ") + "cast(" + gainValue(key, column, value) + " AS TEXT)";
 				}
 			}
-			
+
 			// BFILE equality compares directory/file locators, never file contents.
 			if (isKingBaseOracle && "BFILE".equalsIgnoreCase(declaredType.trim())) {
 				return "cast(" + gainKey(column) + " AS TEXT)" + (not ? " != " : " = ") + "cast(" + gainValue(key, column, value) + " AS TEXT)";
@@ -5083,12 +5083,12 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			// V9R1C10 SQL Server binary equality can match unequal byte sequences.
 			// BYTEA preserves full length/content for explicitly typed binary predicates.
 			if (isKingBaseSQLServer && declaredType.trim().toUpperCase(java.util.Locale.ROOT)
-				.matches("(?:BINARY|VARBINARY)(?:\\s*\\(\\s*[1-9][0-9]*\\s*\\))?")
+					.matches("(?:BINARY|VARBINARY)(?:\\s*\\(\\s*[1-9][0-9]*\\s*\\))?")
 			) {
 				return "cast(" + gainKey(column) + " AS BYTEA)" + (not ? " != " : " = ") + "cast(" + gainValue(key, column, value) + " AS BYTEA)";
 			}
 		}
-			
+
 		String logic = value == null && rawSQL == null ? (not ? SQL.IS_NOT : SQL.IS) : (not ? " != " : " = ");
 		return gainKey(column) + logic + (value instanceof Subquery ? gainSubqueryString((Subquery<T, M, L>) value)
 				: (rawSQL != null ? rawSQL : gainValue(key, column, value)));
@@ -5250,13 +5250,13 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 	//$ search <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
 	/**search key match value
-	* @param key
-	* @param column
-	* @param value
-	* @param rawSQL
-	* @return {@link #gainSearchString(String, String, Object[], int)}
-	* @throws IllegalArgumentException
-	*/
+	 * @param key
+	 * @param column
+	 * @param value
+	 * @param rawSQL
+	 * @return {@link #gainSearchString(String, String, Object[], int)}
+	 * @throws IllegalArgumentException
+	 */
 	public String gainSearchString(String key, String column, Object value, String rawSQL) throws IllegalArgumentException {
 		if (rawSQL != null) {
 			throw new UnsupportedOperationException("@raw:value 中 "
@@ -5277,13 +5277,13 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		return gainSearchString(key, column, arr.toArray(), logic.getType());
 	}
 	/**search key match values
-	* @param key
-	* @param column
-	* @param values
-	* @param type
-	* @return LOGIC [  key LIKE 'values[i]' ]
-	* @throws IllegalArgumentException
-	*/
+	 * @param key
+	 * @param column
+	 * @param values
+	 * @param type
+	 * @return LOGIC [  key LIKE 'values[i]' ]
+	 * @throws IllegalArgumentException
+	 */
 	public String gainSearchString(String key, String column, Object[] values, int type) throws IllegalArgumentException {
 		if (values == null || values.length <= 0) {
 			return "";
@@ -5432,19 +5432,21 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	 * @return key REGEXP 'value'
 	 */
 	public String gainRegExpString(String key, String column, String value, boolean ignoreCase) {
-		if (isKingBaseMySQL()) value = KingbaseMySQLExpressions.regex(value);
-		if (!ignoreCase && value != null && isKingBaseSQLServer()) {
+		boolean isKingBaseSQLServer = isKingBaseSQLServer();
+		if (isKingBaseSQLServer && (! ignoreCase) && value != null) {
 			String target = gainKey(column);
 			// In SQL Server compatibility mode, ~ can match without regard to case.
 			return "(CASE WHEN " + target + " IS NOT NULL THEN pg_catalog.regexp_match("
 					+ target + ", " + gainValue(key, column, value) + ", 'c') IS NOT NULL END)";
 		}
-		if (isPSQL() || isKingBaseSQLServer()) {
+		if (isKingBaseSQLServer || isPSQL()) {
 			return gainKey(column) + " ~" + (ignoreCase ? "* " : " ") + gainValue(key, column, value);
 		}
-		if (isKingBaseMySQL() || isKingBaseOracle()) {
+
+		boolean isKingBaseMySQL = isKingBaseMySQL();
+		if (isKingBaseMySQL || isKingBaseOracle()) {
 			String target = gainKey(column);
-			String regexp = "regexp_like(" + target + ", " + gainValue(key, column, value)
+			String regexp = "regexp_like(" + target + ", " + gainValue(key, column, isKingBaseMySQL ? KingbaseMySQLExpressions.regex(value) : value)
 					+ (ignoreCase ? ", 'i'" : ", 'c'") + ")";
 			// Kingbase modes return false for regexp_like(NULL, ...), while native databases
 			// returns NULL. Preserve MySQL's three-valued logic so an enclosing NOT/OR
@@ -5456,7 +5458,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		}
 		if (isPresto() || isTrino()) {
 			return "regexp_like(" + (ignoreCase ? "lower(" : "") + gainKey(column) + (ignoreCase ? ")" : "")
-		    + ", " + (ignoreCase ? "lower(" : "") + gainValue(key, column, value) + (ignoreCase ? ")" : "") + ")";
+					+ ", " + (ignoreCase ? "lower(" : "") + gainValue(key, column, value) + (ignoreCase ? ")" : "") + ")";
 		}
 		if (isClickHouse()) {
 			return "match(" + (ignoreCase ? "lower(" : "") + gainKey(column) + (ignoreCase ? ")" : "")
@@ -5539,13 +5541,13 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	}
 
 	/**WHERE key BETWEEN 'start' AND 'end'
-	* @return key
-	* @param column
-	* @param start
-	* @param end
-	* @return LOGIC [ key BETWEEN 'start' AND 'end' ]
-	* @throws IllegalArgumentException
-	*/
+	 * @return key
+	 * @param column
+	 * @param start
+	 * @param end
+	 * @return LOGIC [ key BETWEEN 'start' AND 'end' ]
+	 * @throws IllegalArgumentException
+	 */
 	public String gainBetweenString(String key, String column, Object start, Object end) throws IllegalArgumentException {
 		if (JSON.isBoolOrNumOrStr(start) == false || JSON.isBoolOrNumOrStr(end) == false) {
 			throw new IllegalArgumentException(key + ":value 中 value 不合法！类型为 String 时必须包括1个逗号 , " +
@@ -6449,14 +6451,22 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				withAsExpreSql += (i <= 0 ? "" : ",") + list.get(i) + "\n";
 			}
 			cSql = withAsExpreSql + cSql;
-			if (config.isKingBaseMySQL() && config.isPrepared()) {
+
+			if (config.isPrepared() && config.isKingBaseMySQL()) {
 				List<Object> values = new ArrayList<>();
 				List<Object> cteValues = config.getWithAsExprPreparedValueList();
-				if (cteValues != null) values.addAll(cteValues);
 				List<Object> mainValues = config.getPreparedValueList();
-				if (mainValues != null) values.addAll(mainValues);
+
+				if (cteValues != null) {
+					values.addAll(cteValues);
+				}
+				if (mainValues != null){
+					values.addAll(mainValues);
+				}
+
 				config.setPreparedValueList(values);
 			}
+
 			config.clearWithAsExprListIfNeed();
 		}
 		return cSql;
@@ -6480,6 +6490,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		if (isKingBaseOracle()) {
 			return sql + KingbaseSQLDialect.ORACLE.getSelectLimit(offset, count);
 		}
+
 		String quote = getQuote();
 		String alias = quote + gainSQLAlias() + quote;
 		return "SELECT * FROM (SELECT " + alias + ".*, ROWNUM "+ quote + "RN" + quote +" FROM (" + sql + ") " + alias
@@ -6511,8 +6522,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		if (moveHavingToWhere) {
 			String having = config.gainHavingString(false);
 			if (StringUtil.isNotEmpty(having, true)) {
-				where += (StringUtil.isEmpty(where, true) ? " WHERE " : " AND ")
-						+ "(" + having + ")";
+				where += (StringUtil.isEmpty(where, true) ? " WHERE " : " AND ") + "(" + having + ")";
 			}
 		}
 
@@ -6626,71 +6636,78 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				String sql;
 
 				switch (type) {
-				//前面已跳过				case "@": // APP JOIN
-				//					continue;
+					//前面已跳过				case "@": // APP JOIN
+					//					continue;
 
-				case "*": // CROSS JOIN
-					onGainCrossJoinString(j);
-				case "<": // LEFT JOIN
-				case ">": // RIGHT JOIN
-					jc.setMain(true).setKeyPrefix(false);
-					// CROSS JOIN ... ON is an INNER JOIN synonym in MySQL. Keep the
-					// equivalent syntax accepted by both old and new Kingbase releases;
-					// a Cartesian CROSS JOIN without ON stays unchanged.
-					boolean kingbaseCrossJoinWithOn = "*".equals(type) && isKingBaseMySQL()
-							&& onList != null && onList.isEmpty() == false;
-					// Kingbase SQL Server rejects ORDER BY in an unpaged derived table. The
-					// outer query already includes this join's order via gainOrderString.
-					String joinOrder = jc.getOrder();
-					boolean outerOrderOnly = isKingBaseSQLServer() && jc.getCount() <= 0
-							&& StringUtil.isNotEmpty(joinOrder, true);
-					Set<String> hiddenKeys = gainKingbaseSQLServerHiddenJoinKeys(j);
-					List<String> joinColumns = jc.getColumn();
-					String joinQuery;
-					try {
-						if (outerOrderOnly) jc.setOrder((String) null);
-						if (!hiddenKeys.isEmpty()) {
-							List<String> columns = new ArrayList<>(joinColumns);
-							for (String key : hiddenKeys) columns.add(key + ":" + kingbaseSQLServerJoinKeyAlias(key));
-							jc.setColumn(columns);
+					case "*": // CROSS JOIN
+						onGainCrossJoinString(j);
+					case "<": // LEFT JOIN
+					case ">": // RIGHT JOIN
+						jc.setMain(true).setKeyPrefix(false);
+						// CROSS JOIN ... ON is an INNER JOIN synonym in MySQL. Keep the
+						// equivalent syntax accepted by both old and new Kingbase releases;
+						// a Cartesian CROSS JOIN without ON stays unchanged.
+						boolean kingbaseCrossJoinWithOn = "*".equals(type) && isKingBaseMySQL()
+								&& onList != null && onList.isEmpty() == false;
+						// Kingbase SQL Server rejects ORDER BY in an unpaged derived table. The
+						// outer query already includes this join's order via gainOrderString.
+						String joinOrder = jc.getOrder();
+						boolean outerOrderOnly = jc.getCount() <= 0 && StringUtil.isNotEmpty(joinOrder, true) && isKingBaseSQLServer();
+						Set<String> hiddenKeys = gainKingbaseSQLServerHiddenJoinKeys(j);
+						List<String> joinColumns = jc.getColumn();
+						String joinQuery;
+						try {
+							if (outerOrderOnly) {
+								jc.setOrder((String) null);
+							}
+							if (hiddenKeys != null && ! hiddenKeys.isEmpty()) {
+								List<String> columns = new ArrayList<>(joinColumns);
+								for (String key : hiddenKeys) {
+									columns.add(key + ":" + kingbaseSQLServerJoinKeyAlias(key));
+								}
+								jc.setColumn(columns);
+							}
+							joinQuery = jc.gainSQL(isPrepared());
+						} finally {
+							if (hiddenKeys != null && ! hiddenKeys.isEmpty()) {
+								jc.setColumn(joinColumns);
+							}
+							if (outerOrderOnly) {
+								jc.setOrder(joinOrder);
+							}
 						}
-						joinQuery = jc.gainSQL(isPrepared());
-					} finally {
-						if (!hiddenKeys.isEmpty()) jc.setColumn(joinColumns);
-						if (outerOrderOnly) jc.setOrder(joinOrder);
-					}
-					sql = ( "<".equals(type) ? " LEFT" : (">".equals(type) ? " RIGHT"
-							: (kingbaseCrossJoinWithOn ? " INNER" : " CROSS")) )
-							+ " JOIN ( " + joinQuery + " ) " + gainAs() + quote + jt + quote;
-					sql = concatJoinOn(sql, quote, j, jt, onList);
+						sql = ( "<".equals(type) ? " LEFT" : (">".equals(type) ? " RIGHT"
+								: (kingbaseCrossJoinWithOn ? " INNER" : " CROSS")) )
+								+ " JOIN ( " + joinQuery + " ) " + gainAs() + quote + jt + quote;
+						sql = concatJoinOn(sql, quote, j, jt, onList);
 
-					jc.setMain(false).setKeyPrefix(true);
+						jc.setMain(false).setKeyPrefix(true);
 
-					pvl.addAll(jc.getPreparedValueList());
-					//changed = true;
-					break;
+						pvl.addAll(jc.getPreparedValueList());
+						//changed = true;
+						break;
 
-				case "&": // INNER JOIN: A & B
-				case "":  // FULL JOIN: A | B
-				case "|": // FULL JOIN: A | B
-				case "!": // OUTER JOIN: ! (A | B)
-				case "^": // SIDE JOIN: ! (A & B)
-				case "(": // ANTI JOIN: A & ! B
-				case ")": // FOREIGN JOIN: B & ! A
-					sql = " INNER JOIN " + jc.gainTablePath();
-					sql = concatJoinOn(sql, quote, j, jt, onList);
-					break;
-				case "~": // ASOF JOIN: B ~= A
-					sql = " ASOF JOIN " + jc.gainTablePath();
-					sql = concatJoinOn(sql, quote, j, jt, onList);
-					break;
-				default:
-					String k = jc.gainTableKey();
-					throw new UnsupportedOperationException(
-							"join:value 中 value 里的 " + k + "/" + j.getPath()
-							+ "错误！不支持 " + k + " 等 [ @ APP, < LEFT, > RIGHT, * CROSS"
-							+ ", & INNER, | FULL, ! OUTER, ^ SIDE, ( ANTI, ) FOREIGN, ~ ASOF ] 之外的 JOIN 类型 !"
-							);
+					case "&": // INNER JOIN: A & B
+					case "":  // FULL JOIN: A | B
+					case "|": // FULL JOIN: A | B
+					case "!": // OUTER JOIN: ! (A | B)
+					case "^": // SIDE JOIN: ! (A & B)
+					case "(": // ANTI JOIN: A & ! B
+					case ")": // FOREIGN JOIN: B & ! A
+						sql = " INNER JOIN " + jc.gainTablePath();
+						sql = concatJoinOn(sql, quote, j, jt, onList);
+						break;
+					case "~": // ASOF JOIN: B ~= A
+						sql = " ASOF JOIN " + jc.gainTablePath();
+						sql = concatJoinOn(sql, quote, j, jt, onList);
+						break;
+					default:
+						String k = jc.gainTableKey();
+						throw new UnsupportedOperationException(
+								"join:value 中 value 里的 " + k + "/" + j.getPath()
+										+ "错误！不支持 " + k + " 等 [ @ APP, < LEFT, > RIGHT, * CROSS"
+										+ ", & INNER, | FULL, ! OUTER, ^ SIDE, ( ANTI, ) FOREIGN, ~ ASOF ] 之外的 JOIN 类型 !"
+						);
 				}
 
 				SQLConfig<T, M, L> oc = j.getOnConfig();
@@ -6714,7 +6731,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			//  if (opvl != null && opvl.isEmpty() == false) {
 			//    pvl.addAll(opvl);
 			//  }
-				setPreparedValueList(pvl);
+			setPreparedValueList(pvl);
 			//}
 
 		}
@@ -6723,31 +6740,52 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	}
 
 	Set<String> gainKingbaseSQLServerHiddenJoinKeys(Join<?, ?, ?> join) {
-		if (!isKingBaseSQLServer() || !join.isLeftOrRightJoin()) return Collections.emptySet();
+		if (join == null || ! (join.isLeftOrRightJoin() && isKingBaseSQLServer())) {
+			return Collections.emptySet();
+		}
+
 		SQLConfig<?, ?, ?> cfg = join.getJoinConfig();
 		List<String> columns = cfg == null ? null : cfg.getColumn();
+		List<String> raw = getRaw();
 		if (columns == null || columns.isEmpty() || cfg.isDistinct() || StringUtil.isNotEmpty(cfg.getGroup(), true)
-				|| (cfg.getRaw() != null && cfg.getRaw().contains(KEY_COLUMN))
+				|| (raw != null && raw.contains(KEY_COLUMN))
 				|| columns.stream().anyMatch(item ->
-						KingbaseMySQLExpressions.hasAggregateOrWindow(item, SQL_AGGREGATE_FUNCTION_MAP.keySet()))) {
+					KingbaseMySQLExpressions.hasAggregateOrWindow(item, SQL_AGGREGATE_FUNCTION_MAP.keySet())
+				)
+		) {
 			return Collections.emptySet();
 		}
 
 		Set<String> keys = new LinkedHashSet<>();
-		if (join.getOnList() != null) for (On on : join.getOnList()) keys.add(on.getKey());
+		List<On> onList = join.getOnList();
+		if (onList != null) {
+			for (On on : onList) {
+				keys.add(on.getKey());
+			}
+		}
+
 		String alias = cfg.gainSQLAlias();
-		if (joinList != null) for (Join<T, M, L> other : joinList) {
-			if (other.isAppJoin() || other.getOnList() == null) continue;
-			for (On on : other.getOnList()) {
-				if (alias.equals(SQLConfig.gainSQLAlias(on.getTargetTable(), on.getTargetAlias()))) {
-					keys.add(on.getTargetKey());
+		List<Join<T, M, L>> joinList = getJoinList();
+		if (joinList != null) {
+			for (Join<T, M, L> other : joinList) {
+				List<On> ol = other.isAppJoin() ? null : other.getOnList();
+				if (ol == null || ol.isEmpty()) {
+					continue;
+				}
+
+				for (On on : ol) {
+					if (alias.equals(SQLConfig.gainSQLAlias(on.getTargetTable(), on.getTargetAlias()))) {
+						keys.add(on.getTargetKey());
+					}
 				}
 			}
 		}
+
 		for (String item : columns) {
 			int index = KingbaseMySQLExpressions.aliasIndex(item);
 			keys.remove(index < 0 ? item : item.substring(index + 1));
 		}
+
 		return keys;
 	}
 
@@ -6771,7 +6809,10 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				}
 
 				String left = on.getKey();
-				if (hiddenKeys.contains(left)) left = kingbaseSQLServerJoinKeyAlias(left);
+				if (hiddenKeys.contains(left)) {
+					left = kingbaseSQLServerJoinKeyAlias(left);
+				}
+
 				String lk = quote + jt + quote + "." + quote + left + quote;
 				Object ct = castMap == null ? null : castMap.get(on.getOriginKey());
 				if (StringUtil.isNotEmpty(ct, false)) {
@@ -6782,12 +6823,16 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 				String target = SQLConfig.gainSQLAlias(on.getTargetTable(), on.getTargetAlias());
 				String right = on.getTargetKey();
-				if (isKingBaseSQLServer() && joinList != null) for (Join<T, M, L> other : joinList) {
-					SQLConfig<T, M, L> otherConfig = other.getJoinConfig();
-					if (otherConfig != null && target.equals(otherConfig.gainSQLAlias())
-							&& gainKingbaseSQLServerHiddenJoinKeys(other).contains(right)) {
-						right = kingbaseSQLServerJoinKeyAlias(right);
-						break;
+				List<Join<T, M, L>>  joinList = isKingBaseSQLServer() ? getJoinList() : null;
+				if (joinList != null) {
+					for (Join<T, M, L> other : joinList) {
+						SQLConfig<T, M, L> otherConfig = other == null ? null : other.getJoinConfig();
+						if (otherConfig != null && target.equals(otherConfig.gainSQLAlias())
+								&& gainKingbaseSQLServerHiddenJoinKeys(other).contains(right)
+						) {
+							right = kingbaseSQLServerJoinKeyAlias(right);
+							break;
+						}
 					}
 				}
 				String rk = quote + target + quote + "." + quote + right + quote;
@@ -6801,7 +6846,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 					if (">=".equals(rt) || "<=".equals(rt) || ">".equals(rt) || "<".equals(rt)) {
 						if (isNot) {
 							throw new IllegalArgumentException("join:value 中 value 里的 " + jt + "/" + join.getPath()
-							+ " 中 JOIN ON 条件关联逻辑符 " + rt + " 不合法！ >, <, >=, <= 不支持与或非逻辑符 & | ! ！");
+									+ " 中 JOIN ON 条件关联逻辑符 " + rt + " 不合法！ >, <, >=, <= 不支持与或非逻辑符 & | ! ！");
 						}
 
 						sql += (first ? ON : AND) + lk + " " + rt + " " + rk;
@@ -6868,7 +6913,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 							else {
 								String predicate = "(CASE WHEN " + lk + " IS NOT NULL AND " + rk
 										+ " IS NOT NULL THEN pg_catalog.regexp_match(" + lk + ", " + rk
-										+ ", 'c') IS NOT NULL END)";
+										+ ", 'c') IS NOT NULL END)"; // FIXME isKingBaseSQLServer 这里为啥是 pg_catalog ？
 								sql += (first ? ON : AND) + (isNot ? "NOT " : "") + predicate;
 							}
 						}
@@ -6920,7 +6965,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 							if (find == false) {
 								throw new IllegalArgumentException("join:value 中 value 里的 " + jt + "/" + join.getPath()
-								+ " 中 JOIN ON 条件中找不到对应的 " + rt + " 不合法！只支持 =, {}, <> 这几种！");
+										+ " 中 JOIN ON 条件中找不到对应的 " + rt + " 不合法！只支持 =, {}, <> 这几种！");
 							}
 						}
 
@@ -6974,7 +7019,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 					}
 					else {
 						throw new IllegalArgumentException("join:value 中 value 里的 " + jt + "/" + join.getPath()
-						+ " 中 JOIN ON 条件关联类型 " + rt + " 不合法！只支持 =, >, <, >=, <=, !=, $, ~, {}, <> 这几种！");
+								+ " 中 JOIN ON 条件关联类型 " + rt + " 不合法！只支持 =, >, <, >=, <=, !=, $, ~, {}, <> 这几种！");
 					}
 				}
 
@@ -7082,9 +7127,11 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		String idKey = callback.getIdKey(database, datasource, namespace, catalog, schema, table);
 		// Resolve metadata defaults using this request's actual route, while
 		// retaining native and explicitly customized callback keys.
-		if (KEY_ID.equals(idKey) && config.isKingBaseCompatibilityMode()) {
+		boolean isKingBaseCompatibilityMode = config.isKingBaseCompatibilityMode();
+		if (isKingBaseCompatibilityMode && KEY_ID.equals(idKey)) {
 			idKey = config.getIdKey();
 		}
+
 		String idInKey = idKey + "{}";
 		String userIdKey = callback.getUserIdKey(database, datasource, namespace, catalog, schema, table);
 		String userIdInKey = userIdKey + "{}";
@@ -7276,7 +7323,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			// @null >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
 
 			// @cast <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-			String[] casts = config.isKingBaseCompatibilityMode() ? KingbaseTypeSupport.splitCasts(cast) : StringUtil.split(cast);
+			String[] casts = isKingBaseCompatibilityMode ? KingbaseTypeSupport.splitCasts(cast) : StringUtil.split(cast);
 			Map<String, String> castMap = null;
 			if (casts != null && casts.length > 0) {
 				castMap = new HashMap<>(casts.length);
@@ -7287,7 +7334,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 						throw new IllegalArgumentException(table + ":{} 里的 @cast: 'key0:type0,key1:type1..' 中 '"
 								+ c +  "' 对应的 key 的字符 '" + p.getKey() + "' 不合法！不允许为空！");
 					}
-					if ((config.isKingBaseCompatibilityMode() ? KingbaseTypeSupport.validCast(p.getValue()) : StringUtil.isName(p.getValue())) == false) {
+					if ((isKingBaseCompatibilityMode ? KingbaseTypeSupport.validCast(p.getValue()) : StringUtil.isName(p.getValue())) == false) {
 						throw new IllegalArgumentException(table + ":{} 里的 @cast: 'key0:type0,key1:type1..' 中 '"
 								+ c +  "' 对应的 type 的字符 '" + p.getValue() + "' 不合法！必须符合类型名称格式！");
 					}
@@ -8214,8 +8261,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		public String getIdKey(String database, String datasource, String namespace, String catalog, String schema, String table) {
 			// An unresolved AUTO/default value cannot identify this callback's route.
 			KingbaseSQLDialect dialect = KingbaseSQLDialect.from(database);
-			return dialect.isKingbase() && dialect != KingbaseSQLDialect.LEGACY
-					? getMetadataIdKey(table) : KEY_ID;
+			return dialect.isKingbase() && dialect != KingbaseSQLDialect.LEGACY ? getMetadataIdKey(table) : KEY_ID;
 		}
 
 		@Override
