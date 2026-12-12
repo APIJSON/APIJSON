@@ -636,6 +636,10 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 		String method = (start <= 0 || end != function.length() - 1) ? null : function.substring(0, start);
 
         int dotInd = method == null ? -1 : method.indexOf(".");
+		if (dotInd == 0) {
+			throw new IllegalArgumentException((isSQLFunction ? "@" : "") + "key(): value 中 value 不合法，不允许 . 开头！" + method);
+		}
+
         String schema = dotInd < 0 ? null : method.substring(0, dotInd);
         method = dotInd < 0 ? method : method.substring(dotInd + 1);
 
@@ -677,7 +681,7 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 				if (v == null) {
 					types[i] = Object.class;
 					values[i] = null;
-					break;
+					continue;
 				}
 
 				if (v instanceof Boolean) {

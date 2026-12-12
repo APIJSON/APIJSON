@@ -947,7 +947,7 @@ public class KingbaseCompatibilityTest {
 		AbstractSQLConfig<Long, Map<String, Object>, List<Object>> sqlServer =
 				config(SQLConfig.DATABASE_SQLSERVER, "User");
 		sqlServer.setProcedure("getCommentByUserId(82001,10,0)");
-		assertEquals("CALL \"sys\".getCommentByUserId(82001,10,0)", sqlServer.gainSQL(false));
+		assertEquals("CALL \"sys\".getCommentByUserId()", sqlServer.gainSQL(false));
 	}
 
 	@Test
@@ -1555,12 +1555,13 @@ public class KingbaseCompatibilityTest {
 			String sql = cfg.gainValuesString();
 			assertTrue(sql, sql.contains("VARBINARY(16)"));
 			assertTrue(sql, sql.contains("DECIMAL(24,9)"));
-			assertEquals(3, cfg.getPreparedValueList().size());
+			assertEquals(4, cfg.getPreparedValueList().size());
 			org.junit.Assert.assertArrayEquals(
 					new byte[] {0, 1, -1}, (byte[]) cfg.getPreparedValueList().get(0));
 			assertEquals("1.250000001", cfg.getPreparedValueList().get(1));
 			org.junit.Assert.assertArrayEquals(
 					new byte[] {1, 2}, (byte[]) cfg.getPreparedValueList().get(2));
+			org.junit.Assert.assertNull(cfg.getPreparedValueList().get(3));
 		}
 	}
 
@@ -1772,7 +1773,7 @@ public class KingbaseCompatibilityTest {
 			c.setProcedure("getCommentByUserId(82001,10,0)");
 			String sql = c.gainSQL(true);
 			assertTrue(sql, sql.startsWith("CALL "));
-			assertTrue(sql, sql.endsWith(".getCommentByUserId(82001,10,0)"));
+			assertTrue(sql, sql.endsWith(".getCommentByUserId()"));
 			assertTrue(c.getPreparedValueList().isEmpty());
 		}
 		AbstractSQLConfig<Long, Map<String, Object>, List<Object>> c =

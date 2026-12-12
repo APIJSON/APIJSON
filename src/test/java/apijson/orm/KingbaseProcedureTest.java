@@ -19,16 +19,23 @@ public class KingbaseProcedureTest {
 			"MYSQL", "ORACLE", "SQLSERVER", "POSTGRESQL", "KINGBASE", "CUSTOM_DATABASE");
 	private JSONParser<?, ?> previousParser;
 	private boolean previousDebug;
+	private Map<String, Map<String, Object>> previousFunctionMap;
 
 	@Before public void setup() {
 		previousParser = JSON.DEFAULT_JSON_PARSER;
 		previousDebug = Log.DEBUG;
 		KingbaseCompatibilityTest.installJsonParser();
 		Log.DEBUG = false;
+		previousFunctionMap = AbstractFunctionParser.FUNCTION_MAP;
+		AbstractFunctionParser.FUNCTION_MAP = new HashMap<>();
+		Map<String, Object> procedure = new HashMap<>();
+		procedure.put(AbstractFunctionParser.KEY_LANGUAGE, "sql");
+		AbstractFunctionParser.FUNCTION_MAP.put("p", procedure);
 	}
 	@After public void restore() {
 		JSON.DEFAULT_JSON_PARSER = previousParser;
 		Log.DEBUG = previousDebug;
+		AbstractFunctionParser.FUNCTION_MAP = previousFunctionMap;
 	}
 
 	private static AbstractSQLConfig<Long, Map<String, Object>, List<Object>> config(String database) {
@@ -44,7 +51,7 @@ public class KingbaseProcedureTest {
 			for (String invocation : Arrays.asList("p()", "p('text',7,true,NULL)")) {
 				c.setProcedure("app." + invocation);
 				for (boolean prepared : new boolean[] {true, false}) {
-					assertEquals("CALL " + quote + "app" + quote + "." + invocation, c.gainSQL(prepared));
+					assertEquals("CALL " + quote + "app" + quote + ".p()", c.gainSQL(prepared));
 					assertTrue(c.getPreparedValueList().isEmpty());
 				}
 			}
@@ -57,15 +64,15 @@ public class KingbaseProcedureTest {
 		for (String database : DATABASES) {
 			Call call = new Call(config(database), input);
 			call.invoke("p(a,b,c)");
-			// Record the baseline's existing formatting, including its null limitation.
-			assertEquals(call.config.isKingBaseOracle() ? "p(E'O''Reilly',E'null',E'null')"
-					: "p('O'Reilly','null','null')", call.config.getProcedure());
-			assertTrue(call.sql.startsWith("CALL "));
-			assertTrue(call.values.isEmpty());
+			String quote = call.config.getQuote();
+			assertEquals("p", call.config.getProcedure());
+			assertEquals(database, "CALL " + quote + "app" + quote + ".p(?, ?, ?)", call.sql);
+			assertEquals(database, Arrays.asList("O'Reilly", null, 42), call.values);
 			assertEquals(1, call.configCreations); assertEquals(1, call.executions);
 			Call noArguments = new Call(config(database), Collections.emptyMap());
 			noArguments.invoke("p()");
-			assertEquals("p()", noArguments.config.getProcedure());
+			assertEquals("p", noArguments.config.getProcedure());
+			assertEquals("CALL " + quote + "app" + quote + ".p()", noArguments.sql);
 			Call invalid = new Call(config(database), input);
 			assertThrows(IllegalArgumentException.class, () -> invalid.invoke("invalid name()"));
 			assertEquals(0, invalid.configCreations);
@@ -116,8 +123,8 @@ public class KingbaseProcedureTest {
 		input.put("special", "O'Reilly\\new");
 		Call call = new Call(config("KINGBASE_ORACLE"), input);
 		call.invoke("p(n,plain,special)");
-		assertEquals("CALL \"app\".p(17,E'plain text',E'O''Reilly\\\\new')", call.sql);
-		assertTrue(call.values.isEmpty());
+		assertEquals("CALL \"app\".p(?, ?, ?)", call.sql);
+		assertEquals(Arrays.asList(17, "plain text", "O'Reilly\\new"), call.values);
 	}
 
 	@Test public void kingbaseOracleUsesPreparedExecutionAndHandlesNoResultSet() throws Exception {

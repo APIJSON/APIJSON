@@ -79,12 +79,15 @@ final class KingbaseTypeSupport {
 
 	/** Explicit prefix keeps existing binary text literals and JSON strings unchanged. */
 	static Object castInput(String type, Object value) {
-		if (type == null || !(value instanceof String) || !((String) value).startsWith("base64:"))
+		if (type == null || ! (value instanceof String && ((String) value).startsWith("base64:"))) {
 			return value;
+		}
+
 		String t = type.trim().toUpperCase(Locale.ROOT);
-		if (!t.matches(
-				"(?:BINARY|VARBINARY|RAW)(?:\\s*\\(\\s*[1-9][0-9]*\\s*\\))?|BYTEA|BLOB|TINYBLOB|MEDIUMBLOB|LONGBLOB|LONG RAW"))
+		if (!t.matches("(?:BINARY|VARBINARY|RAW)(?:\\s*\\(\\s*[1-9][0-9]*\\s*\\))?|BYTEA|BLOB|TINYBLOB|MEDIUMBLOB|LONGBLOB|LONG RAW")) {
 			return value;
+		}
+
 		try {
 			return Base64.getDecoder().decode(((String) value).substring(7));
 		} catch (IllegalArgumentException e) {

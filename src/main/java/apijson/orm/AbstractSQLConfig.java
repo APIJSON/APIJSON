@@ -5183,9 +5183,9 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	protected List<Object> preparedValueList = new ArrayList<>();
 	protected Object gainValue(String key, String column, Object value) {
 		if (isPrepared()) {
-			if (value == null) {
-				return null;
-			}
+//			if (value == null) { // FIXME 查所有用到的地方，看这里是否能拼接 NULL 或者让调用方控制是否传 null 进来
+//				return null;
+//			}
 
 			Map<String, String> castMap = getCast();
 			String type = key == null || castMap == null ? null : castMap.get(key);
@@ -6061,10 +6061,11 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			Object value;
 
 			String idKey = getIdKey();
+			List<String> nulls = getNull();
 			for (Entry<String,Object> entry : content.entrySet()) {
 				String key = entry.getKey();
 				//避免筛选到全部	value = key == null ? null : content.get(key);
-				if (key == null || idKey.equals(key)) {
+				if ((key == null || idKey.equals(key)) && (nulls == null || nulls.isEmpty() || ! nulls.contains(key))) {
 					continue;
 				}
 
@@ -6172,8 +6173,20 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		String procedure = config.getProcedure();
 		if (StringUtil.isNotEmpty(procedure, true)) {
 			int ind = procedure.indexOf(".");
+			if (ind == 0) {
+				throw new IllegalArgumentException("@key{}: value 中 value 不合法，不允许 . 开头！" + procedure);
+			}
+
 			int start = procedure.indexOf("(");
-//			int end = procedure.lastIndexOf(")");
+			if (start == 0) {
+				throw new IllegalArgumentException("@key{}: value 中 value 不合法，不允许 ( 开头！" + procedure);
+			}
+
+			int end = procedure.lastIndexOf(")");
+			if (start > 0 && start >= end) {
+				throw new IllegalArgumentException("@key{}: value 中 value 不合法，不允许 ) .. ( 这种写法！" + procedure);
+			}
+
 			boolean hasPrefix = ind >= 0 && (ind < start || start < 0);
 			String sch = hasPrefix ? AbstractFunctionParser.extractSchema(
 					procedure.substring(0, ind), table
@@ -6182,24 +6195,43 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			String fun = procedure.substring(hasPrefix ? ind + 1 : 0, start < 0 ? procedure.length() : start);
 
 			String q = config.getQuote();
-
-//			String w = config.gainWhereString(false);
+			// AbstractObjectParser 把参数放进 where。预编译时每个参数都是 ?，包括 null。
+			// MongoDB 的 isPrepared() 为 false，TDengine 不支持 PreparedStatement，这两种保留 SQL 字面量。
+			// 没有 where、过程字符串里已经带着括号时，那是调用方写好的参数文本，不再拆开。
 			String argStr = "";
-
 			Map<String, Object> where = config.getWhere();
 			Set<Entry<String, Object>> set = where == null || where.isEmpty() ? null : where.entrySet();
-			if (set != null) {
+			if (set != null && ! set.isEmpty()) {
+				boolean bind = config.isPrepared() && config.isTDengine() == false;
 				boolean first = true;
+//				List<Object> pvl = config.getPreparedValueList();
+//				if (pvl == null) {
+//					pvl = new ArrayList<>();
+//					config.setPreparedValueList(pvl);
+//				}
+				
 				for (Entry<String, Object> entry : set) {
-					argStr += (first ? "" : ", ") + config.gainValue(entry.getKey(), null, entry.getValue());
+					Object rendered;
+					Object val = entry.getValue();
+//					if (bind && val == null) {
+//						pvl.add(null); // FIXME 查所有用到 gainValue 的地方，看这里是否能拼接 NULL 或者让调用方控制是否传 null 进来
+//						rendered = "?";
+//					}
+//					else
+					if (bind) {
+						rendered = config.gainValue(entry.getKey(), null, val);
+					}
+					else {
+						rendered = config.gainSQLValue(entry.getKey(), null, val);
+					}
+
+					argStr += (first ? "" : ", ") + rendered;
 					first = false;
 				}
 			}
-
-//			List<Object> vs = config.getPreparedValueList();
-//			int len = vs == null ? 0 : vs.size();
-//			for (int i = 0; i < len; i++) {
-//				argStr += config.gainValue(vs.get(i));
+			// 错误传无参总比 SQL 注入好
+//			else if (start > 0) {
+//				argStr = procedure.substring(start + 1, end);
 //			}
 
 			return "CALL " + q + sch + q + "." + fun + "(" + argStr + ")";
@@ -6219,7 +6251,6 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			method = GET;
 		}
 
-		String cSql;
 		switch (method) {
 			case POST:
 				return config.gainUpsertSQL();
@@ -6231,6 +6262,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 				return config.gainSelectSQL();
 		}
 	}
+
 
 	public static String gainInsertSQL(String tablePath, String columns, String values) {
 		return "INSERT INTO " + tablePath + columns + " VALUES" + values;
@@ -6325,9 +6357,10 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 			List<Object> vals = valss.get(0);
 			boolean first = true;
+			List<String> nulls = getNull();
 			for (int i = 0; i < cols.size(); i++) {
 				String c = cols.get(i);
-				if (c == null) { // FIXME 带上 id 是否有问题？ || idKey.equals(c)) {
+				if (c == null && (nulls == null || nulls.isEmpty() || ! nulls.contains(key))) { // FIXME 带上 id 是否有问题？ || idKey.equals(c)) {
 					continue;
 				}
 

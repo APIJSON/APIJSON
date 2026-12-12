@@ -39,12 +39,19 @@ public class NativeJdbcContractTest {
 
     public NativeJdbcContractTest(String routing) { this.routing = routing; }
 
+    private JSONParser<?, ?> previousParser;
+
     @Before public void useAutoDefault() {
         previousDatabase = AbstractSQLConfig.DEFAULT_DATABASE;
         AbstractSQLConfig.DEFAULT_DATABASE = "KINGBASE_AUTO";
+        previousParser = JSON.DEFAULT_JSON_PARSER;
+        KingbaseCompatibilityTest.installJsonParser();
     }
 
-    @After public void restoreDefault() { AbstractSQLConfig.DEFAULT_DATABASE = previousDatabase; }
+    @After public void restoreDefault() {
+        AbstractSQLConfig.DEFAULT_DATABASE = previousDatabase;
+        JSON.DEFAULT_JSON_PARSER = previousParser;
+    }
 
     static class NativeConfig extends NativeDatabaseBaselineTest.Config {
         private final String route;
@@ -218,24 +225,32 @@ public class NativeJdbcContractTest {
         }
     }
 
-    @Test public void emptyGeneratedSqlIsNotRegeneratedAfterConnecting() throws Exception {
-        for (String sql : Arrays.asList(null, "")) {
-            List<String> calls = new ArrayList<>();
-            NativeDatabaseBaselineTest.Config c = new NativeConfig("MYSQL", "8.0", routing) {
-                @Override public String gainSQL(boolean prepared) { calls.add("sql"); return sql; }
-            };
-            Connection nativeConnection = proxy(Connection.class, (n, a) -> {
-                assertEquals("prepareStatement", n); assertEquals(sql, a[0]);
-                return proxy(PreparedStatement.class, (method, args) -> null);
-            });
-            Executor e = new Executor() {
-                @Override public Connection getConnection(SQLConfig<Long, Map<String, Object>, List<Object>> config) {
-                    calls.add("connection"); return nativeConnection;
-                }
-            };
-            e.getStatement(c);
-            assertEquals(Arrays.asList("connection", "sql"), calls);
-        }
+    @Test public void tableSqlIsGeneratedOnceBeforeTheNativeConnection() throws Exception {
+        List<String> calls = new ArrayList<>();
+        String[] generated = new String[1];
+        NativeDatabaseBaselineTest.Config c = new NativeConfig("MYSQL", "8.0", routing) {
+            @Override public String gainSQL(boolean prepared) throws Exception {
+                calls.add("sql");
+                String sql = super.gainSQL(prepared);
+                assertNotNull(sql);
+                assertFalse(sql.trim().isEmpty());
+                generated[0] = sql;
+                return sql;
+            }
+        };
+        Connection nativeConnection = proxy(Connection.class, (n, a) -> {
+            assertEquals("prepareStatement", n);
+            assertEquals(generated[0], a[0]);
+            calls.add("prepare");
+            return proxy(PreparedStatement.class, (method, args) -> null);
+        });
+        Executor e = new Executor() {
+            @Override public Connection getConnection(SQLConfig<Long, Map<String, Object>, List<Object>> config) {
+                calls.add("connection"); return nativeConnection;
+            }
+        };
+        e.getStatement(c);
+        assertEquals(Arrays.asList("sql", "connection", "prepare"), calls);
     }
 
     @Test public void nativeBindingsDoNotUseKingbaseParameterInference() throws Exception {
@@ -243,10 +258,20 @@ public class NativeJdbcContractTest {
                 Arrays.asList(1, 2), new byte[]{1, 2}, UUID.randomUUID(), new SerialClob("text".toCharArray()));
         for (String db : DATABASES) for (Object value : values) {
             List<String> calls = new ArrayList<>();
+            boolean kingbaseJson = "KINGBASE".equals(db) && value != null && !(value instanceof byte[])
+                    && (value instanceof Map || value instanceof Collection || value.getClass().isArray());
             PreparedStatement st = proxy(PreparedStatement.class, (n, a) -> {
-                calls.add(n); assertEquals(1, a[0]); assertEquals(2, a.length);
-                if (JSON.isBoolOrNumOrStr(value)) { assertEquals("setObject", n); assertSame(value, a[1]); }
-                else { assertEquals("setString", n); assertEquals(value == null ? null : value.toString(), a[1]); }
+                calls.add(n); assertEquals(1, a[0]);
+                if (kingbaseJson) {
+                    assertEquals(3, a.length);
+                    assertEquals("setObject", n);
+                    assertEquals(JSON.toJSONString(value), a[1]);
+                    assertEquals(Types.OTHER, a[2]);
+                } else {
+                    assertEquals(2, a.length);
+                    if (JSON.isBoolOrNumOrStr(value)) { assertEquals("setObject", n); assertSame(value, a[1]); }
+                    else { assertEquals("setString", n); assertEquals(value == null ? null : value.toString(), a[1]); }
+                }
                 return null;
             });
             new Executor().setArgument(new NativeConfig(db, "19.0", routing), st, 0, value);
