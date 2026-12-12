@@ -20,7 +20,9 @@ import static apijson.JSONMap.KEY_METHOD;
 import static apijson.JSONMap.KEY_ROLE;
 import static apijson.JSONRequest.KEY_TAG;
 import static apijson.JSONRequest.KEY_VERSION;
+import static apijson.StringUtil.isName;
 import static apijson.orm.AbstractSQLConfig.PATTERN_SCHEMA;
+import static apijson.orm.AbstractSQLConfig.isSchemaName;
 
 /**可远程调用的函数类
  * @author Lemon
@@ -637,11 +639,13 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
         String schema = dotInd < 0 ? null : method.substring(0, dotInd);
         method = dotInd < 0 ? method : method.substring(dotInd + 1);
 
-        if (StringUtil.isName(method) == false) {
+        if (isName(method) == false) {
 			throw new IllegalArgumentException("字符 " + method + " 不合法！函数的名称 function 不能为空且必须符合方法命名规范！"
 					+ "总体必须为 function(key0,key1,...) 这种单函数格式！"
 					+ "\nfunction必须符合 " + (isSQLFunction ? "SQL 函数/SQL 存储过程" : "Java 函数") + " 命名，key 是用于在 request 内取值的键！");
 		}
+
+		// TODO 支持多个 FunctionParser 方便模块化，例如 userService.getRole() , productService.searchList(key,page,count) 等
         if (isSQLFunction != true && schema != null) { // StringUtil.isNotEmpty(schema, false)) {
             throw new IllegalArgumentException("字符 " + schema + " 不合法！远程函数不允许指定类名！"
                     + "且必须为 function(key0,key1,...) 这种单函数格式！"
@@ -650,6 +654,11 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
         if (schema != null) { // StringUtil.isName(schema) == false) {
 			schema = extractSchema(schema, null);
         }
+
+		if (StringUtil.isNotEmpty(schema, false) && ! ((isSQLFunction && isSchemaName(schema)) || ((isSQLFunction == false && isName(schema))))) {
+			throw new UnsupportedDataTypeException("@key():value 中 " + schema + " 不是合法命名！"
+					+ "一般只能传英文字母、数字、下划线！不允许 -- 等可能导致 SQL 注入的符号！");
+		}
 
 		String[] keys = StringUtil.split(function.substring(start + 1, end));
 		int length = keys == null ? 0 : keys.length;
@@ -816,7 +825,7 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
             return (T) ("".equals(val) ? keyOrValue : val);
         }
 
-        if (StringUtil.isName(keyOrValue.startsWith("@") ? keyOrValue.substring(1) : keyOrValue)) {
+        if (isName(keyOrValue.startsWith("@") ? keyOrValue.substring(1) : keyOrValue)) {
             return (T) current.get(keyOrValue);
         }
 

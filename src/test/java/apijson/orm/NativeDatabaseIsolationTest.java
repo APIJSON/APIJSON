@@ -118,6 +118,7 @@ public class NativeDatabaseIsolationTest {
 									throw new AssertionError(m.getName());
 								});
 		new Executor().execute(statement, "SELECT 1");
-		assertEquals(Arrays.asList("execute:1", "getResultSet:0"), calls);
+		// PreparedStatement.execute(String) 不会使用预编译语句和已绑定参数，必须走无参 execute()
+		assertEquals(Arrays.asList("execute:0", "getResultSet:0"), calls);
 	}
 }

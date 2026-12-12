@@ -1192,7 +1192,9 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 
 		// Kingbase Oracle pagination appends ROWNUM as the final RN column. It is
 		// an implementation detail and must not leak into the API response.
-		if ("RN".equalsIgnoreCase(columnName) && config.getCount() > 0 && columnIndex == rsmd.getColumnCount() && config.isKingBaseOracle()) {
+		if ("RN".equalsIgnoreCase(columnName) && config.getCount() > 0 && columnIndex == rsmd.getColumnCount() && (
+				config.isOracle() || config.isDameng() || config.isKingBase() || config.isKingBaseOracle()
+		)) {
 			return true;
 		}
 
@@ -1390,10 +1392,8 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 	protected Object mapNativeResultValue(@NotNull SQLConfig<T, M, L> config, Object value,
 										  boolean castToJson, String label) throws Exception {
 		if (value == null || value instanceof Boolean) {
-			return value;
 		}
-
-		if (value instanceof Number) {
+		else if (value instanceof Number) {
 			return getNumVal((Number) value);
 		}
 		if (value instanceof Timestamp || value instanceof Date || value instanceof LocalDateTime) {
@@ -1602,9 +1602,7 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 				&& ((AbstractSQLConfig<?, ?, ?>) config).isKingbaseMySQLLocalDateTimeAlias(label)) {
 			return ((Timestamp) value).toLocalDateTime().toString();
 		}
-		if (value instanceof Date || value instanceof TemporalAccessor || value instanceof UUID) {
-			return getNumVal((Number) value);
-		}
+
 		if (value instanceof Timestamp || value instanceof Date || value instanceof Time
 				|| value instanceof TemporalAccessor || value instanceof UUID) {
 			return value.toString();
@@ -1864,7 +1862,9 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 		}
 		// statement.close();
 
-		Log.d(TAG, "statement = " + statement);
+		if (Log.DEBUG) { // statement.toString 导致部分用例报错
+			Log.d(TAG, "statement = " + statement);
+		}
 		return statement;
 	}
 
@@ -2036,7 +2036,7 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 			return;
 		}
 		if (value instanceof UUID) {
-			String json = JSON.toJSONString(value);
+			String json = value.toString(); // JSON.toJSONString(value);
 			if (jdbcType == Types.OTHER || isJSONTypeName(typeName)) {
 				statement.setObject(parameterIndex, json, Types.OTHER);
 			} else {
@@ -2114,7 +2114,7 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 			return;
 		}
 		if (value instanceof UUID) {
-			String json = JSON.toJSONString(value);
+			String json = value.toString(); // JSON.toJSONString(value);
 			if (jdbcType == Types.OTHER || isJSONTypeName(typeName)) {
 				statement.setObject(parameterIndex, json, Types.OTHER);
 			} else {
@@ -2201,9 +2201,10 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 			return;
 		}
 		if (value instanceof UUID) {
-			statement.setObject(parameterIndex, value);
+			statement.setObject(parameterIndex, value.toString()); // value);
 			return;
 		}
+
 		statement.setObject(parameterIndex, value);
 	}
 
@@ -2473,7 +2474,7 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 				// GENERATED_KEYS. Its executeUpdate() returns -1 and getGeneratedKeys()
 				// raises SQLState 02000 with the V009R001C010 driver.
 				boolean hasResultSet = preparedStatement.execute();
-				count = preparedStatement.getUpdateCount();
+				count = preparedStatement.getUpdateCount(); // PreparedStatement 不用传 SQL
 				if (hasResultSet) {
 					try (ResultSet rs = preparedStatement.getResultSet()) {
 						if (rs != null && rs.next()) {
@@ -2491,7 +2492,7 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 			count = 1;
 		}
 
-		if (isPost) {  // 自增id
+		if (isPost && ! config.isKingBaseSQLServer()) {  // 自增id
 			try (ResultSet rs = stt.getGeneratedKeys()) {
 				if (rs != null && rs.next()) {
 					config.setId(rs.getLong(1));

@@ -6172,10 +6172,14 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		String procedure = config.getProcedure();
 		if (StringUtil.isNotEmpty(procedure, true)) {
 			int ind = procedure.indexOf(".");
-			boolean hasPrefix = ind >= 0 && ind < procedure.indexOf("(");
+			int start = procedure.indexOf("(");
+//			int end = procedure.lastIndexOf(")");
+			boolean hasPrefix = ind >= 0 && (ind < start || start < 0);
 			String sch = hasPrefix ? AbstractFunctionParser.extractSchema(
 					procedure.substring(0, ind), table
 			) : config.gainSQLSchema();
+
+			String fun = procedure.substring(hasPrefix ? ind + 1 : 0, start < 0 ? procedure.length() : start);
 
 			String q = config.getQuote();
 
@@ -6198,7 +6202,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 //				argStr += config.gainValue(vs.get(i));
 //			}
 
-			return "CALL " + q + sch + q + "." + (hasPrefix ? procedure.substring(0, ind) : procedure) + "(" + argStr + ")";
+			return "CALL " + q + sch + q + "." + fun + "(" + argStr + ")";
 		}
 
 		String tablePath = config.gainTablePath();
@@ -6493,7 +6497,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 		String quote = getQuote();
 		String alias = quote + gainSQLAlias() + quote;
-		return "SELECT * FROM (SELECT " + alias + ".*, ROWNUM "+ quote + "RN" + quote +" FROM (" + sql + ") " + alias
+		return "SELECT * FROM (SELECT " + alias + ".*, ROWNUM " + quote + "RN" + quote +" FROM (" + sql + ") " + alias
 				+ "  WHERE ROWNUM <= " + (offset + count) + ") WHERE "+ quote + "RN" + quote +" > " + offset;
 	}
 

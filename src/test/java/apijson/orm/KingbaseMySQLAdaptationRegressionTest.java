@@ -30,8 +30,7 @@ public class KingbaseMySQLAdaptationRegressionTest {
 						return m.getName().equals("getResultSet") ? result : null;
 					});
 			assertSame(result, executor.executeUnknownType(config(db), statement, "CALL test_proc(1)"));
-			boolean kingbasePrepared = db.equals("KINGBASE_MYSQL") || db.equals("KINGBASE_ORACLE");
-			assertEquals(Collections.singletonList(kingbasePrepared ? "prepared" : "CALL test_proc(1)"), calls);
+			assertEquals(db, Collections.singletonList("prepared"), calls);
 		}
 	}
 
