@@ -20,7 +20,9 @@ import static apijson.JSONMap.KEY_METHOD;
 import static apijson.JSONMap.KEY_ROLE;
 import static apijson.JSONRequest.KEY_TAG;
 import static apijson.JSONRequest.KEY_VERSION;
+import static apijson.StringUtil.isName;
 import static apijson.orm.AbstractSQLConfig.PATTERN_SCHEMA;
+import static apijson.orm.AbstractSQLConfig.isSchemaName;
 
 /**可远程调用的函数类
  * @author Lemon
@@ -634,14 +636,20 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 		String method = (start <= 0 || end != function.length() - 1) ? null : function.substring(0, start);
 
         int dotInd = method == null ? -1 : method.indexOf(".");
+		if (dotInd == 0) {
+			throw new IllegalArgumentException((isSQLFunction ? "@" : "") + "key(): value 中 value 不合法，不允许 . 开头！" + method);
+		}
+
         String schema = dotInd < 0 ? null : method.substring(0, dotInd);
         method = dotInd < 0 ? method : method.substring(dotInd + 1);
 
-        if (StringUtil.isName(method) == false) {
+        if (isName(method) == false) {
 			throw new IllegalArgumentException("字符 " + method + " 不合法！函数的名称 function 不能为空且必须符合方法命名规范！"
 					+ "总体必须为 function(key0,key1,...) 这种单函数格式！"
 					+ "\nfunction必须符合 " + (isSQLFunction ? "SQL 函数/SQL 存储过程" : "Java 函数") + " 命名，key 是用于在 request 内取值的键！");
 		}
+
+		// TODO 支持多个 FunctionParser 方便模块化，例如 userService.getRole() , productService.searchList(key,page,count) 等
         if (isSQLFunction != true && schema != null) { // StringUtil.isNotEmpty(schema, false)) {
             throw new IllegalArgumentException("字符 " + schema + " 不合法！远程函数不允许指定类名！"
                     + "且必须为 function(key0,key1,...) 这种单函数格式！"
@@ -650,6 +658,11 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
         if (schema != null) { // StringUtil.isName(schema) == false) {
 			schema = extractSchema(schema, null);
         }
+
+		if (StringUtil.isNotEmpty(schema, false) && ! ((isSQLFunction && isSchemaName(schema)) || ((isSQLFunction == false && isName(schema))))) {
+			throw new UnsupportedDataTypeException("@key():value 中 " + schema + " 不是合法命名！"
+					+ "一般只能传英文字母、数字、下划线！不允许 -- 等可能导致 SQL 注入的符号！");
+		}
 
 		String[] keys = StringUtil.split(function.substring(start + 1, end));
 		int length = keys == null ? 0 : keys.length;
@@ -668,7 +681,7 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 				if (v == null) {
 					types[i] = Object.class;
 					values[i] = null;
-					break;
+					continue;
 				}
 
 				if (v instanceof Boolean) {
@@ -816,7 +829,7 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
             return (T) ("".equals(val) ? keyOrValue : val);
         }
 
-        if (StringUtil.isName(keyOrValue.startsWith("@") ? keyOrValue.substring(1) : keyOrValue)) {
+        if (isName(keyOrValue.startsWith("@") ? keyOrValue.substring(1) : keyOrValue)) {
             return (T) current.get(keyOrValue);
         }
 
@@ -936,6 +949,17 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 		 * @return
 		 */
 		public String toFunctionCallString(boolean useValue, String quote, boolean prepared) {
+			return toFunctionCallString(useValue, quote, prepared, false);
+		}
+		/**
+		 *
+		 * @param useValue
+		 * @param quote
+		 * @param prepared
+		 * @param encode
+		 * @return
+		 */
+		public String toFunctionCallString(boolean useValue, String quote, boolean prepared, boolean encode) {
             //String sch = getSchema();
 			//String s = (StringUtil.isEmpty(sch) ? "" : sch + ".") + getMethod() + "(";
 			String s = getMethod() + "(";
@@ -950,12 +974,29 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 				for (int i = 0; i < args.length; i++) {
 					arg = args[i];
 					s += (i <= 0 ? "" : ", ") + (prepared ? "?" : (useValue == false || arg instanceof Boolean || arg instanceof Number
-							? arg : quote + StringUtil.get(arg).replaceAll(quote, "\\\\" + quote) + quote
+							? arg : (encode ? "E" : "") + quote
+							+ StringUtil.get(arg).replace("\\", "\\\\").replace(quote, quote + quote)
+							+ quote
 					));
 				}
 			}
 
 			return s + ")";
+		}
+
+		/** Encode the arguments of a text CALL before Kingbase Oracle prepares it. */
+		String toKingbaseOracleCallString() {
+			StringBuilder call = new StringBuilder(getMethod()).append('(');
+			Object[] args = getValues();
+			if (args != null) {
+				for (int i = 0; i < args.length; i++) {
+					if (i > 0) call.append(',');
+					Object arg = args[i];
+					if (arg instanceof Boolean || arg instanceof Number) call.append(arg);
+					else call.append("E'").append(String.valueOf(arg).replace("\\", "\\\\").replace("'", "''")).append('\'');
+				}
+			}
+			return call.append(')').toString();
 		}
 
 	}
