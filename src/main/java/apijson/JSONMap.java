@@ -318,7 +318,7 @@ public interface JSONMap<M extends Map<String, Object>, L extends List<Object>> 
 	default JSONMap<M, L> setSchema(String schema) {
 		return puts(KEY_SCHEMA, schema);
 	}
-	/**set if return explain informations
+	/**set if return explain information
 	 * @param explain
 	 * @return
 	 */

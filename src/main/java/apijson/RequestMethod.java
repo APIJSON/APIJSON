@@ -52,8 +52,12 @@ public enum RequestMethod {
 	 * json 包含多条语句，支持增删改查、函数调用
 	 */
 	CRUD;
-	
+
+	/* FIXME GitHub CI 等某些 JDK/环境 编译报错找不到 Enum 里定义的常量，哪怕本地能编译通过：https://github.com/APIJSON/apijson-framework/actions/runs/47541292603/job/145739917279 */
 	public static final RequestMethod[] ALL = new RequestMethod[]{ GET, HEAD, GETS, HEADS, POST, PUT, DELETE, CRUD };
+	public static final String[] ALL_NAMES = new String[]{
+			GET.name(), HEAD.name(), GETS.name(), HEADS.name(), POST.name(), PUT.name(), DELETE.name(), CRUD.name()
+	};
 	public static final List<String> ALL_NAME_LIST = Arrays.asList(
 			GET.name(), HEAD.name(), GETS.name(), HEADS.name(), POST.name(), PUT.name(), DELETE.name(), CRUD.name()
 	);

@@ -73,6 +73,8 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	public static String DEFAULT_SCHEMA = "sys";
 	public static String PREFIX_DISTINCT = "DISTINCT ";
 
+//	public static Pattern PATTERN_NAMESPACE;
+//	public static Pattern PATTERN_CATALOG;
 	public static Pattern PATTERN_SCHEMA;
 	// * 和 / 不能同时出现，防止 /* */ 段注释！ # 和 -- 不能出现，防止行注释！ ; 不能出现，防止隔断SQL语句！空格不能出现，防止 CRUD,DROP,SHOW TABLES等语句！
 	public static Pattern PATTERN_RANGE;
@@ -116,6 +118,8 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	public static Map<String, String> SQL_FUNCTION_MAP;
 
 	static {  // 凡是 SQL 边界符、分隔符、注释符 都不允许，例如 ' " ` ( ) ; # -- /**/ ，以免拼接 SQL 时被注入意外可执行指令
+//		PATTERN_NAMESPACE = Pattern.compile("^[A-Za-z0-9_-]+$");
+//		PATTERN_CATALOG = Pattern.compile("^[A-Za-z0-9_-]+$");
 		PATTERN_SCHEMA = Pattern.compile("^[A-Za-z0-9_-]+$");
 		PATTERN_RANGE = Pattern.compile("^[0-9%,!=\\<\\>/\\.\\+\\-\\*\\^]+$"); // ^[a-zA-Z0-9_*%!=<>(),"]+$ 导致 exists(select*from(Comment)) 通过！
 		// TODO 改成更好的正则，校验前面为单词，中间为操作符，后面为值
@@ -987,14 +991,6 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 	private String procedure;
 
-	public AbstractSQLConfig<T, M, L> setProcedure(String procedure) {
-		this.procedure = procedure;
-		return this;
-	}
-	public String getProcedure() {
-		return procedure;
-	}
-
 	public AbstractSQLConfig(RequestMethod method) {
 		setMethod(method);
 	}
@@ -1006,6 +1002,16 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		this(method);
 		setCount(count);
 		setPage(page);
+	}
+
+	@Override
+	public String getProcedure() {
+		return procedure;
+	}
+	@Override
+	public AbstractSQLConfig<T, M, L> setProcedure(String procedure) {
+		this.procedure = procedure;
+		return this;
 	}
 
 	@NotNull
@@ -1592,9 +1598,6 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 	@Override
 	public AbstractSQLConfig<T, M, L> setSchema(String schema) {
-		if (schema != null) {
-			AbstractFunctionParser.verifySchema(schema, getTable());
-		}
 		this.schema = schema;
 		return this;
 	}
@@ -6157,6 +6160,9 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			return null;
 		}
 
+		// 解决重复添加导致报错：Parameter index out of range (6 > number of parameters, which is 5)
+		config.setPreparedValueList(new ArrayList<>());
+
 		// TODO procedure 改为 List<Procedure>  procedureList; behind : true; function: callFunction(); String key; ...
 		// for (...) { Call procedure1();\n SQL \n; Call procedure2(); ... }
 		// 貌似不需要，因为 ObjectParser<T, M, L> 里就已经处理的顺序等，只是这里要解决下 Schema 问题。
@@ -6170,7 +6176,27 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			) : config.gainSQLSchema();
 
 			String q = config.getQuote();
-			return "CALL " + q + sch + q + "." + (hasPrefix ? procedure.substring(ind + 1) : procedure);
+
+//			String w = config.gainWhereString(false);
+			String argStr = "";
+
+			Map<String, Object> where = config.getWhere();
+			Set<Entry<String, Object>> set = where == null || where.isEmpty() ? null : where.entrySet();
+			if (set != null) {
+				boolean first = true;
+				for (Entry<String, Object> entry : set) {
+					argStr += (first ? "" : ", ") + config.gainValue(entry.getKey(), null, entry.getValue());
+					first = false;
+				}
+			}
+
+//			List<Object> vs = config.getPreparedValueList();
+//			int len = vs == null ? 0 : vs.size();
+//			for (int i = 0; i < len; i++) {
+//				argStr += config.gainValue(vs.get(i));
+//			}
+
+			return "CALL " + q + sch + q + "." + (hasPrefix ? procedure.substring(0, ind) : procedure) + "(" + argStr + ")";
 		}
 
 		String tablePath = config.gainTablePath();
@@ -6180,7 +6206,8 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		}
 
 		// 解决重复添加导致报错：Parameter index out of range (6 > number of parameters, which is 5)
-		config.setPreparedValueList(new ArrayList<>());
+//		config.setPreparedValueList(new ArrayList<>());
+
 		RequestMethod method = config.getMethod();
 		if (method == null) {
 			method = GET;
@@ -6972,6 +6999,18 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 		throw new UnsupportedOperationException("已禁用 * CROSS JOIN ！性能很差、需求极少，如要取消禁用可在后端重写相关方法！");
 	}
 
+	public static boolean isNamespaceName(String s) {
+//		return PATTERN_NAMESPACE.matcher(s).matches() && ! s.contains("--");
+		return isSchemaName(s);
+	}
+	public static boolean isCatalogName(String s) {
+//		return PATTERN_CATALOG.matcher(s).matches() && ! s.contains("--");
+		return isSchemaName(s);
+	}
+	public static boolean isSchemaName(String s) {
+		return PATTERN_SCHEMA.matcher(s).matches() && ! s.contains("--");
+	}
+
 	/**新建SQL配置
 	 * @param table
 	 * @param request
@@ -6999,10 +7038,25 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 					+ StringUtil.get(DATABASE_LIST.toArray()) + "] 中的一种！");
 		}
 
-		String datasource = getString(request, KEY_DATASOURCE);
 		String namespace = getString(request, KEY_NAMESPACE);
+		if (StringUtil.isNotEmpty(namespace, false) && ! isNamespaceName(namespace)) {
+			throw new UnsupportedDataTypeException("@namespace:value 中 value 错误，必须是合法命名！"
+					+ "一般只能传英文字母、数字、下划线！不允许 -- 等可能导致 SQL 注入的符号！");
+		}
+
 		String catalog = getString(request, KEY_CATALOG);
+		if (StringUtil.isNotEmpty(catalog, false) && ! isCatalogName(catalog)) {
+			throw new UnsupportedDataTypeException("@catalog:value 中 value 错误，必须是合法命名！"
+					+ "一般只能传英文字母、数字、下划线！不允许 -- 等可能导致 SQL 注入的符号！");
+		}
+
 		String schema = getString(request, KEY_SCHEMA);
+		if (StringUtil.isNotEmpty(schema, false) && ! isSchemaName(schema)) {
+			throw new UnsupportedDataTypeException("@schema:value 中 value 错误，必须是合法命名！"
+					+ "一般只能传英文字母、数字、下划线！不允许 -- 等可能导致 SQL 注入的符号！");
+		}
+
+		String datasource = getString(request, KEY_DATASOURCE);
 
 		SQLConfig<T, M, L> config = (SQLConfig<T, M, L>) callback.getSQLConfig(method, database, datasource, namespace, catalog, schema, table);
 		config.setAlias(alias);

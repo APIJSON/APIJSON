@@ -23,6 +23,7 @@ import static apijson.JSONMap.KEY_TRY;
 import static apijson.JSONRequest.*;
 import static apijson.RequestMethod.POST;
 import static apijson.RequestMethod.PUT;
+import static apijson.orm.AbstractSQLExecutor.KEY_LIST;
 import static apijson.orm.SQLConfig.TYPE_ITEM;
 import static apijson.RequestMethod.GET;
 
@@ -1087,6 +1088,10 @@ public abstract class AbstractObjectParser<T, M extends Map<String, Object>, L e
 		if (functionSet != null && functionSet.isEmpty() == false) {
             boolean isMinus = "-".equals(type);
 			M json = isMinus ? sqlRequest : response; // key-():function 是实时执行，而不是在这里批量执行
+			if (isMinus && customMap != null && ! customMap.isEmpty()) {
+				json = JSON.createJSONObject(json);
+				json.putAll(customMap);
+			}
 
 			for (Entry<String, String> entry : functionSet) {
                 parseFunction(entry.getKey(), entry.getKey(), entry.getValue(), this.type == TYPE_ITEM ? path : parentPath, name, json, isMinus);
@@ -1105,17 +1110,52 @@ public abstract class AbstractObjectParser<T, M extends Map<String, Object>, L e
 
         boolean isProcedure = key.startsWith("@");
 		if (isProcedure) {
+			if (AbstractFunctionParser.ENABLE_REMOTE_FUNCTION == false) {
+				throw new UnsupportedOperationException("AbstractFunctionParser.ENABLE_REMOTE_FUNCTION" +
+						" == false 时不支持存储过程！如需支持则设置 AbstractFunctionParser.ENABLE_REMOTE_FUNCTION = true ！");
+			}
+
 			FunctionBean fb = AbstractFunctionParser.parseFunction(value, currentObject, true, containRaw);
 
+			Map<String, Object> row = AbstractFunctionParser.verifyFunction(
+					parser.getVersion(), parser.getMethod(), parser.getTag(), parser.getGlobalRole(), currentObject, fb
+			);
+			if (row == null) {
+				throw new UnsupportedOperationException("不允许调用存储过程 " + fb.getMethod() + " !");
+			}
+
 			SQLConfig<T, M, L> config = newSQLConfig(true);
+
+			Object explain = JSON.get(currentObject, KEY_EXPLAIN);
+			if (explain == null) {
+				explain = parser.getGlobalExplain();
+			}
+			config.setExplain(explain instanceof Boolean ? (Boolean) explain : explain != null);
+
             String sch = fb.getSchema();
             if (StringUtil.isNotEmpty(sch, true)) {
                 config.setSchema(sch);
             }
-			config.setProcedure(config.isKingBaseOracle() ? fb.toKingbaseOracleCallString() : fb.toFunctionCallString(true));
-			result = parseResponse(config, true);
+//			config.setProcedure(fb.toFunctionCallString(true)); // , "'", true));
+			config.setProcedure(fb.getMethod()); // , "'", true));
+			config.setWhere(fb.getArgMap());
+//			config.setPreparedValueList(Arrays.asList(fb.getValues()));
+			M ret = parseResponse(config, true);
 
 			key = key.substring(1);
+			int ind = key.indexOf(":");
+			String alias = ind < 0 ? null : key.substring(ind + 1);
+			key = ind < 0 ? key : key.substring(0, ind);
+			if (ind < 0 && key.endsWith("[]")) {
+				alias = key;
+				key = JSONResponse.formatArrayKey(key);
+			}
+
+			if (StringUtil.isNotEmpty(alias)) {
+				ret.put(alias, ret.remove(KEY_LIST));
+			}
+
+			result = ret;
 		}
 		else {
 			result = parser.onFunctionParse(key, value, parentPath, currentName, currentObject, containRaw);

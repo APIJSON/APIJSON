@@ -251,6 +251,9 @@ public interface SQLConfig<T, M extends Map<String, Object>, L extends List<Obje
 	SQLConfig<T, M, L> setExplain(boolean explain);
 
 
+	String getProcedure();
+	SQLConfig<T, M, L> setProcedure(String procefure);
+
 	RequestMethod getMethod();
 	SQLConfig<T, M, L> setMethod(RequestMethod method);
 
@@ -444,9 +447,6 @@ public interface SQLConfig<T, M extends Map<String, Object>, L extends List<Obje
 
 
 	String gainSubqueryString(Subquery<T, M, L> subquery) throws Exception;
-
-	SQLConfig<T, M, L> setProcedure(String procedure);
-
 
 	List<Object> getWithAsExprPreparedValueList();
 	SQLConfig<T, M, L> setWithAsExprPreparedValueList(List<Object> withAsExprePreparedValueList);
