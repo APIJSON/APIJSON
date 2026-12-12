@@ -936,6 +936,17 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 		 * @return
 		 */
 		public String toFunctionCallString(boolean useValue, String quote, boolean prepared) {
+			return toFunctionCallString(useValue, quote, prepared, false);
+		}
+		/**
+		 *
+		 * @param useValue
+		 * @param quote
+		 * @param prepared
+		 * @param encode
+		 * @return
+		 */
+		public String toFunctionCallString(boolean useValue, String quote, boolean prepared, boolean encode) {
             //String sch = getSchema();
 			//String s = (StringUtil.isEmpty(sch) ? "" : sch + ".") + getMethod() + "(";
 			String s = getMethod() + "(";
@@ -950,7 +961,9 @@ public abstract class AbstractFunctionParser<T, M extends Map<String, Object>, L
 				for (int i = 0; i < args.length; i++) {
 					arg = args[i];
 					s += (i <= 0 ? "" : ", ") + (prepared ? "?" : (useValue == false || arg instanceof Boolean || arg instanceof Number
-							? arg : quote + StringUtil.get(arg).replaceAll(quote, "\\\\" + quote) + quote
+							? arg : (encode ? "E" : "") + quote
+							+ StringUtil.get(arg).replace("\\", "\\\\").replace(quote, quote + quote)
+							+ quote
 					));
 				}
 			}
