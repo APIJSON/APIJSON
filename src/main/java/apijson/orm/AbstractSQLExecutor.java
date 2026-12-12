@@ -1389,1167 +1389,1117 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 	/** The 8.2.0 result contract, also used by the original KINGBASE entry. */
 	protected Object mapNativeResultValue(@NotNull SQLConfig<T, M, L> config, Object value,
 										  boolean castToJson, String label) throws Exception {
-		if (value instanceof Boolean) {
-			// Preserve the original value before applying an explicit @json declaration.
-		} else if (value instanceof Number) {
-			value = getNumVal((Number) value);
-		} else if (value instanceof Timestamp || value instanceof Date || value instanceof LocalDateTime) {
-			value = value.toString();
-		} else if (value instanceof Year) {
-			value = ((Year) value).getValue();
-		} else if (value instanceof Month) {
-			value = ((Month) value).getValue();
-		} else if (value instanceof DayOfWeek) {
-			value = ((DayOfWeek) value).getValue();
-		} else if (value instanceof Blob) {
-			if (value == null || value instanceof Boolean) {
+		if (value == null || value instanceof Boolean) {
+			return value;
+		}
+
+		if (value instanceof Number) {
+			return getNumVal((Number) value);
+		}
+		if (value instanceof Timestamp || value instanceof Date || value instanceof LocalDateTime) {
+			return value.toString();
+		}
+		if (value instanceof Year) {
+			return ((Year) value).getValue();
+		}
+		if (value instanceof Month) {
+			return ((Month) value).getValue();
+		}
+		if (value instanceof DayOfWeek) {
+			return ((DayOfWeek) value).getValue();
+		}
+		if (value instanceof TemporalAccessor || value instanceof UUID) {
+			return value.toString();
+		}
+
+		List<String> jsonColumns = config.getJson();
+		castToJson = castToJson || jsonColumns != null && jsonColumns.contains(label);
+
+		if (value instanceof Blob) {
+			value = new String(((Blob) value).getBytes(1, (int) ((Blob) value).length()), "UTF-8");
+			castToJson = true;
+		} else if (value instanceof Clob) {
+			castToJson = true;
+			StringBuffer sb = new StringBuffer();
+			BufferedReader br = new BufferedReader(((Clob) value).getCharacterStream());
+			String line = br.readLine();
+			while (line != null) {
+				sb.append(line);
+				line = br.readLine();
+			}
+			value = sb.toString();
+			try {
+				br.close();
+			} catch (Exception e) {
+				Log.e(TAG, "close BufferedReader failed", e);
+			}
+		}
+
+		if (castToJson == false) {
+			List<String> json = config.getJson();
+			castToJson = json != null && json.contains(label);
+		}
+		if (castToJson) {
+			try {
+				value = JSON.parse(value);
+			} catch (Exception e) {
+				Log.e(TAG, "getValue failed to parse JSON column " + label + ": " + e.getMessage());
+			}
+		}
+
+		return value;
+	}
+
+	/** V9R1C10 defaults; the application supplies the Kingbase JDBC driver. */
+	protected Object mapKingbaseOracleResultValue(@NotNull SQLConfig<T, M, L> config, Object value
+			, int jdbcType, String typeName, String label) throws Exception {
+		return mapKingbaseResultValue(config, value, jdbcType, typeName, label);
+	}
+
+	protected Object mapBooleanValue(Object value) {
+		if (value instanceof Number) {
+			return ((Number) value).intValue() != 0;
+		}
+		if (value instanceof String) {
+			String booleanValue = ((String) value).trim();
+			if ("1".equals(booleanValue) || "t".equalsIgnoreCase(booleanValue) || "true".equalsIgnoreCase(booleanValue)) {
+				return true;
+			}
+			if ("0".equals(booleanValue) || "f".equalsIgnoreCase(booleanValue) || "false".equalsIgnoreCase(booleanValue)) {
+				return false;
+			}
+		}
+		return value;
+	}
+
+	/** Default KingbaseES MySQL-mode DB type to JSON-safe Java type mapping. */
+	protected Object mapKingbaseMySQLResultValue(@NotNull SQLConfig<T, M, L> config, Object value
+			, int jdbcType, String typeName, String label) throws Exception {
+		if (config instanceof AbstractSQLConfig && ((AbstractSQLConfig<?, ?, ?>) config).isKingbaseMySQLSumAlias(label)
+				&& (value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long || value instanceof BigInteger)
+		) {
+			// MySQL SUM(exact integer) is DECIMAL, serialized by the native path
+			// as a string. Do not change COUNT, ordinary integers or floating SUM.
+			return value.toString();
+		}
+		return mapKingbaseResultValue(config, value, jdbcType, typeName, label);
+	}
+
+	/** Default KingbaseES SQL Server-mode mapping, using KES JDBC values. */
+	protected Object mapKingbaseSQLServerResultValue(@NotNull SQLConfig<T, M, L> config, Object value
+			, int jdbcType, String typeName, String label) throws Exception {
+		return mapKingbaseResultValue(config, value, jdbcType, typeName, label);
+	}
+
+	/**
+	 * Shared V9R1C10 mapping. JDBC OTHER is not an unsupported-type marker:
+	 * KES uses it for JSON, geometry, intervals and other extension values.
+	 * Keep the public mapResultValue hook and the three mode hooks overridable.
+	 */
+	protected Object mapKingbaseResultValue(@NotNull SQLConfig<T, M, L> config, Object value
+			, int jdbcType, String typeName, String label) throws Exception {
+		if (value == null) {
+			return null;
+		}
+
+		String normalizedType = normalizeJdbcTypeName(typeName);
+		List<String> jsonColumns = config.getJson();
+		boolean json = isJSONTypeName(normalizedType) || jsonColumns != null && jsonColumns.contains(label);
+
+		if (value instanceof ResultSet) {
+			return mapKingbaseCursorValue(config, (ResultSet) value);
+		}
+		if (value instanceof Struct) {
+			return mapArrayValue(config, ((Struct) value).getAttributes(), Types.OTHER, null, null);
+		}
+		if (value instanceof RowId) {
+			return value.toString();
+		}
+		if (value instanceof java.sql.Array) {
+			java.sql.Array array = (java.sql.Array) value;
+			try {
+				return mapArrayValue(config, array.getArray(), array.getBaseType(), array.getBaseTypeName(), label);
+			} finally {
+				array.free();
+			}
+		}
+		if (value.getClass().isArray() && !(value instanceof byte[])) {
+			// Native arrays have no JDBC base metadata. Do not propagate Types.ARRAY
+			// or a boolean container's metadata into unrelated element values.
+			String elementType = normalizedType.startsWith("_") ? normalizedType.substring(1)
+					: (normalizedType.endsWith("[]") ? normalizedType.substring(0, normalizedType.length() - 2) : normalizedType);
+			return mapArrayValue(config, value, jdbcType == Types.ARRAY ? Types.OTHER : jdbcType, elementType, label);
+		}
+		// Multi-bit MySQL BIT is returned as unsigned big-endian bytes, not a binary LOB.
+		if ("bit".equals(normalizedType) && value instanceof byte[] && config.isKingBaseMySQL()) {
+			byte[] bits = (byte[]) value;
+			return getKingbaseNumVal(bits.length == 0 ? BigInteger.ZERO : new BigInteger(1, bits));
+		}
+
+		if (value instanceof Blob) {
+			Blob blob = (Blob) value;
+			long length = blob.length();
+			if (length > Integer.MAX_VALUE) {
+				throw new SQLException("Kingbase BLOB exceeds the in-memory JSON response limit: " + length);
+			}
+			byte[] bytes = blob.getBytes(1, (int) length);
+			value = json ? new String(bytes, StandardCharsets.UTF_8) : Base64.getEncoder().encodeToString(bytes);
+		} else if (value instanceof byte[]) {
+			value = json ? new String((byte[]) value, StandardCharsets.UTF_8) : Base64.getEncoder().encodeToString((byte[]) value);
+		} else if (value instanceof Clob) {
+			value = readClob((Clob) value);
+		} else if (value instanceof SQLXML) {
+			value = ((SQLXML) value).getString();
+		} else if (isKingBaseJdbcObject(value) && !(value instanceof Number || value instanceof Date || value instanceof TemporalAccessor)) {
+			// Struct attributes have no ResultSetMetaData. KBobject still carries
+			// its database type, allowing nested JSON values to retain JSON semantics.
+			Class<?> cls = value.getClass();
+			if (normalizedType.isEmpty()) {
+				try {
+					Object vendorType = cls.getMethod("getType").invoke(value);
+					normalizedType = normalizeJdbcTypeName(vendorType == null ? null : vendorType.toString());
+				} catch (NoSuchMethodException ignored) {
+					// Not every vendor wrapper exposes a type name.
+				}
+			}
+			Object unwrapped = getKingbaseJdbcValue(value);
+			if (unwrapped == value) {
+				throw new SQLException("Kingbase JDBC value cannot unwrap itself: " + cls.getName());
+			}
+			return mapResultValue(config, unwrapped, jdbcType, normalizedType, label);
+		}
+
+		if (json && value instanceof String) {
+			try {
+				return JSON.parse(value);
+			} catch (Exception e) {
+				Log.e(TAG, "mapKingbaseResultValue failed to parse JSON column " + label + ": " + e.getMessage());
 				return value;
 			}
-			if (value instanceof Number) {
-				return getNumVal((Number) value);
+		}
+		if (jdbcType == Types.BOOLEAN || "bool".equals(normalizedType) || "boolean".equals(normalizedType)
+				|| "bit".equals(normalizedType) || (jdbcType == Types.BIT && normalizedType.isEmpty())) {
+			if ("bit".equals(normalizedType) && value instanceof Number && config.isKingBaseMySQL()) {
+				return getKingbaseNumVal((Number) value);
 			}
-			if (value instanceof Timestamp || value instanceof Date || value instanceof LocalDateTime) {
-				return value.toString();
-			}
-			if (value instanceof Year) {
-				return ((Year) value).getValue();
-			}
-			if (value instanceof Month) {
-				return ((Month) value).getValue();
-			}
-			if (value instanceof DayOfWeek) {
-				return ((DayOfWeek) value).getValue();
-			}
-			if (value instanceof TemporalAccessor || value instanceof UUID) {
-				return value.toString();
-			}
-
-			List<String> jsonColumns = config.getJson();
-			castToJson = castToJson || jsonColumns != null && jsonColumns.contains(label);
-
-			if (value instanceof Blob) {
-				value = new String(((Blob) value).getBytes(1, (int) ((Blob) value).length()), "UTF-8");
-				castToJson = true;
-			} else if (value instanceof Clob) {
-				castToJson = true;
-				StringBuffer sb = new StringBuffer();
-				BufferedReader br = new BufferedReader(((Clob) value).getCharacterStream());
-				String line = br.readLine();
-				while (line != null) {
-					sb.append(line);
-					line = br.readLine();
-				}
-				value = sb.toString();
-				try {
-					br.close();
-				} catch (Exception e) {
-					Log.e(TAG, "close BufferedReader failed", e);
-				}
-			}
-
-			if (castToJson == false) {
-				List<String> json = config.getJson();
-				castToJson = json != null && json.contains(label);
-			}
-			if (castToJson) {
-				try {
-					value = JSON.parse(value);
-				} catch (Exception e) {
-					Log.e(TAG, "getValue failed to parse JSON column " + label + ": " + e.getMessage());
-				}
-			}
-
+			return mapBooleanValue(value);
+		}
+		if (value instanceof Boolean) {
 			return value;
+		}
+		if (value instanceof Number) {
+			return getKingbaseNumVal((Number) value);
+		}
+		if (config.isKingBaseMySQL() && value instanceof Year) {
+			return ((Year) value).getValue();
+		}
+		// Timestamp retains the instant but toString() silently drops the offset.
+		if (value instanceof Timestamp && ("timestamptz".equals(normalizedType)
+				|| "timestamp with time zone".equals(normalizedType) || jdbcType == Types.TIMESTAMP_WITH_TIMEZONE)) {
+			return ((Timestamp) value).toInstant().toString();
+		}
+		if (value instanceof Timestamp && config.isKingBaseMySQL() && config instanceof AbstractSQLConfig
+				&& ((AbstractSQLConfig<?, ?, ?>) config).isKingbaseMySQLLocalDateTimeAlias(label)) {
+			return ((Timestamp) value).toLocalDateTime().toString();
+		}
+		if (value instanceof Date || value instanceof TemporalAccessor || value instanceof UUID) {
+			return getNumVal((Number) value);
+		}
+		if (value instanceof Timestamp || value instanceof Date || value instanceof Time
+				|| value instanceof TemporalAccessor || value instanceof UUID) {
+			return value.toString();
+		}
+		return value;
+	}
+
+	/** Materialize REF_CURSOR while its transaction is open; never serialize a JDBC handle. */
+	protected Object mapKingbaseCursorValue(@NotNull SQLConfig<T, M, L> config, ResultSet cursor) throws Exception {
+		List<Map<String, Object>> rows = new ArrayList<>();
+		try (ResultSet rs = cursor) {
+			ResultSetMetaData metadata = rs == null ? null : rs.getMetaData();
+			int count = metadata == null ? null : metadata.getColumnCount();
+			if (count > 0) {
+				while (rs.next()) {
+					Map<String, Object> row = new LinkedHashMap<>();
+					for (int i = 1; i <= count; i++) {
+						String column = metadata.getColumnLabel(i);
+						row.put(column, getValue(config, rs, metadata, 0, null, i, column, null, null));
+					}
+					rows.add(row);
+				}
+			}
+		}
+
+		return rows;
+	}
+
+	protected String normalizeJdbcTypeName(String typeName) {
+		if (typeName == null) {
+			return "";
+		}
+		String normalized = typeName.trim().toLowerCase(Locale.ROOT).replace("`", "").replace("\"", "");
+		int schemaSeparator = normalized.lastIndexOf('.');
+		return schemaSeparator < 0 ? normalized : normalized.substring(schemaSeparator + 1);
+	}
+
+	protected Object getKingbaseJdbcValue(Object value) {
+		Class<?> cls = value == null ? null : value.getClass();
+		try {
+			Method method = cls.getMethod("getValue");
+			Object result = method.invoke(value);
+			// Some interval/geometry implementations expose their text only via toString.
+			return result == null ? value.toString() : result;
+		} catch (NoSuchMethodException ignored) {
+			return value.toString();
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalArgumentException("Cannot read Kingbase JDBC value " + (cls == null ? null : cls.getName()), e);
 		}
 	}
 
-		/** V9R1C10 defaults; the application supplies the Kingbase JDBC driver. */
-		protected Object mapKingbaseOracleResultValue(@NotNull SQLConfig<T, M, L> config, Object value
-			, int jdbcType, String typeName, String label) throws Exception {
-			return mapKingbaseResultValue(config, value, jdbcType, typeName, label);
-		}
+	protected boolean isJSONTypeName(String typeName) {
+		String normalized = normalizeJdbcTypeName(typeName);
+		// FIXME return normalized != null && normalized.toLowerCase().contains('json'); ?
+		return "json".equals(normalized) || "jsonb".equals(normalized)
+				|| "_json".equals(normalized) || "_jsonb".equals(normalized)
+				|| "json[]".equals(normalized) || "jsonb[]".equals(normalized);
+	}
 
-		protected Object mapBooleanValue(Object value) {
-			if (value instanceof Number) {
-				return ((Number) value).intValue() != 0;
-			}
-			if (value instanceof String) {
-				String booleanValue = ((String) value).trim();
-				if ("1".equals(booleanValue) || "t".equalsIgnoreCase(booleanValue) || "true".equalsIgnoreCase(booleanValue)) {
-					return true;
-				}
-				if ("0".equals(booleanValue) || "f".equalsIgnoreCase(booleanValue) || "false".equalsIgnoreCase(booleanValue)) {
-					return false;
-				}
-			}
-			return value;
-		}
+	protected boolean isKingBaseJdbcObject(Object value) {
+		Package pkg = value == null ? null : value.getClass().getPackage();
+		String packageName = pkg == null ? value == null ? "" : value.getClass().getName() : pkg.getName();
+		return packageName.equals("com.kingbase8") || packageName.startsWith("com.kingbase8.");
+	}
 
-		/** Default KingbaseES MySQL-mode DB type to JSON-safe Java type mapping. */
-		protected Object mapKingbaseMySQLResultValue(@NotNull SQLConfig<T, M, L> config, Object value
-			, int jdbcType, String typeName, String label) throws Exception {
-			if (config instanceof AbstractSQLConfig && ((AbstractSQLConfig<?, ?, ?>) config).isKingbaseMySQLSumAlias(label)
-					&& (value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long || value instanceof BigInteger)
-			) {
-				// MySQL SUM(exact integer) is DECIMAL, serialized by the native path
-				// as a string. Do not change COUNT, ordinary integers or floating SUM.
-				return value.toString();
-			}
-			return mapKingbaseResultValue(config, value, jdbcType, typeName, label);
-		}
-
-		/** Default KingbaseES SQL Server-mode mapping, using KES JDBC values. */
-		protected Object mapKingbaseSQLServerResultValue(@NotNull SQLConfig<T, M, L> config, Object value
-			, int jdbcType, String typeName, String label) throws Exception {
-			return mapKingbaseResultValue(config, value, jdbcType, typeName, label);
-		}
-
-		/**
-		 * Shared V9R1C10 mapping. JDBC OTHER is not an unsupported-type marker:
-		 * KES uses it for JSON, geometry, intervals and other extension values.
-		 * Keep the public mapResultValue hook and the three mode hooks overridable.
-		 */
-		protected Object mapKingbaseResultValue(@NotNull SQLConfig<T, M, L> config, Object value
-			, int jdbcType, String typeName, String label) throws Exception {
-			if (value == null) {
-				return null;
-			}
-
-			String normalizedType = normalizeJdbcTypeName(typeName);
-			List<String> jsonColumns = config.getJson();
-			boolean json = isJSONTypeName(normalizedType) || jsonColumns != null && jsonColumns.contains(label);
-
-			if (value instanceof ResultSet) {
-				return mapKingbaseCursorValue(config, (ResultSet) value);
-			}
-			if (value instanceof Struct) {
-				return mapArrayValue(config, ((Struct) value).getAttributes(), Types.OTHER, null, null);
-			}
-			if (value instanceof RowId) {
-				return value.toString();
-			}
-			if (value instanceof java.sql.Array) {
-				java.sql.Array array = (java.sql.Array) value;
-				try {
-					return mapArrayValue(config, array.getArray(), array.getBaseType(), array.getBaseTypeName(), label);
-				}
-				finally {
-					array.free();
-				}
-			}
-			if (value.getClass().isArray() && !(value instanceof byte[])) {
-				// Native arrays have no JDBC base metadata. Do not propagate Types.ARRAY
-				// or a boolean container's metadata into unrelated element values.
-				String elementType = normalizedType.startsWith("_") ? normalizedType.substring(1)
-						: (normalizedType.endsWith("[]") ? normalizedType.substring(0, normalizedType.length() - 2) : normalizedType);
-				return mapArrayValue(config, value, jdbcType == Types.ARRAY ? Types.OTHER : jdbcType, elementType, label);
-			}
-			// Multi-bit MySQL BIT is returned as unsigned big-endian bytes, not a binary LOB.
-			if ("bit".equals(normalizedType) && value instanceof byte[] && config.isKingBaseMySQL()) {
-				byte[] bits = (byte[]) value;
-				return getKingbaseNumVal(bits.length == 0 ? BigInteger.ZERO : new BigInteger(1, bits));
-			}
-
-			if (value instanceof Blob) {
-				Blob blob = (Blob) value;
-				long length = blob.length();
-				if (length > Integer.MAX_VALUE) {
-					throw new SQLException("Kingbase BLOB exceeds the in-memory JSON response limit: " + length);
-				}
-				byte[] bytes = blob.getBytes(1, (int) length);
-				value = json ? new String(bytes, StandardCharsets.UTF_8) : Base64.getEncoder().encodeToString(bytes);
-			}
-			else if (value instanceof byte[]) {
-				value = json ? new String((byte[]) value, StandardCharsets.UTF_8) : Base64.getEncoder().encodeToString((byte[]) value);
-			}
-			else if (value instanceof Clob) {
-				value = readClob((Clob) value);
-			}
-			else if (value instanceof SQLXML) {
-				value = ((SQLXML) value).getString();
-			}
-			else if (isKingBaseJdbcObject(value) && ! (value instanceof Number || value instanceof Date || value instanceof TemporalAccessor)) {
-				// Struct attributes have no ResultSetMetaData. KBobject still carries
-				// its database type, allowing nested JSON values to retain JSON semantics.
-				Class<?> cls = value.getClass();
-				if (normalizedType.isEmpty()) {
-					try {
-						Object vendorType = cls.getMethod("getType").invoke(value);
-						normalizedType = normalizeJdbcTypeName(vendorType == null ? null : vendorType.toString());
-					}
-					catch (NoSuchMethodException ignored) {
-						// Not every vendor wrapper exposes a type name.
-					}
-				}
-				Object unwrapped = getKingbaseJdbcValue(value);
-				if (unwrapped == value) {
-					throw new SQLException("Kingbase JDBC value cannot unwrap itself: " + cls.getName());
-				}
-				return mapResultValue(config, unwrapped, jdbcType, normalizedType, label);
-			}
-
-			if (json && value instanceof String) {
-				try {
-					return JSON.parse(value);
-				}
-				catch (Exception e) {
-					Log.e(TAG, "mapKingbaseResultValue failed to parse JSON column " + label + ": " + e.getMessage());
-					return value;
-				}
-			}
-			if (jdbcType == Types.BOOLEAN || "bool".equals(normalizedType) || "boolean".equals(normalizedType)
-					|| "bit".equals(normalizedType) || (jdbcType == Types.BIT && normalizedType.isEmpty())) {
-				if ("bit".equals(normalizedType) && value instanceof Number && config.isKingBaseMySQL()) {
-					return getKingbaseNumVal((Number) value);
-				}
-				return mapBooleanValue(value);
-			}
-			if (value instanceof Boolean) {
-				return value;
-			}
-			if (value instanceof Number) {
-				return getKingbaseNumVal((Number) value);
-			}
-			if (config.isKingBaseMySQL() && value instanceof Year) {
-				return ((Year) value).getValue();
-			}
-			// Timestamp retains the instant but toString() silently drops the offset.
-			if (value instanceof Timestamp && ("timestamptz".equals(normalizedType)
-					|| "timestamp with time zone".equals(normalizedType) || jdbcType == Types.TIMESTAMP_WITH_TIMEZONE)) {
-				return ((Timestamp) value).toInstant().toString();
-			}
-			if (value instanceof Timestamp && config.isKingBaseMySQL() && config instanceof AbstractSQLConfig
-					&& ((AbstractSQLConfig<?, ?, ?>) config).isKingbaseMySQLLocalDateTimeAlias(label)) {
-				return ((Timestamp) value).toLocalDateTime().toString();
-			}
-			if (value instanceof Date || value instanceof TemporalAccessor || value instanceof UUID) {
-				return getNumVal((Number) value);
-			}
-			if (value instanceof Timestamp || value instanceof Date || value instanceof Time
-					|| value instanceof TemporalAccessor || value instanceof UUID) {
-				return value.toString();
-			}
-			return value;
-		}
-
-		/** Materialize REF_CURSOR while its transaction is open; never serialize a JDBC handle. */
-		protected Object mapKingbaseCursorValue(@NotNull SQLConfig<T, M, L> config, ResultSet cursor) throws Exception {
-			List<Map<String, Object>> rows = new ArrayList<>();
-			try (ResultSet rs = cursor) {
-				ResultSetMetaData metadata = rs == null ? null : rs.getMetaData();
-				int count = metadata == null ? null : metadata.getColumnCount();
-				if (count > 0) {
-					while (rs.next()) {
-						Map<String, Object> row = new LinkedHashMap<>();
-						for (int i = 1; i <= count; i++) {
-							String column = metadata.getColumnLabel(i);
-							row.put(column, getValue(config, rs, metadata, 0, null, i, column, null, null));
-						}
-						rows.add(row);
-					}
-				}
-			}
-
-			return rows;
-		}
-
-		protected String normalizeJdbcTypeName(String typeName) {
-			if (typeName == null) {
-				return "";
-			}
-			String normalized = typeName.trim().toLowerCase(Locale.ROOT).replace("`", "").replace("\"", "");
-			int schemaSeparator = normalized.lastIndexOf('.');
-			return schemaSeparator < 0 ? normalized : normalized.substring(schemaSeparator + 1);
-		}
-
-		protected Object getKingbaseJdbcValue(Object value) {
-			Class<?> cls = value == null ? null : value.getClass();
-			try {
-				Method method = cls.getMethod("getValue");
-				Object result = method.invoke(value);
-				// Some interval/geometry implementations expose their text only via toString.
-				return result == null ? value.toString() : result;
-			}
-			catch (NoSuchMethodException ignored) {
-				return value.toString();
-			}
-			catch (ReflectiveOperationException e) {
-				throw new IllegalArgumentException("Cannot read Kingbase JDBC value " + (cls == null ? null : cls.getName()), e);
-			}
-		}
-
-		protected boolean isJSONTypeName(String typeName) {
-			String normalized = normalizeJdbcTypeName(typeName);
-			// FIXME return normalized != null && normalized.toLowerCase().contains('json'); ?
-			return "json".equals(normalized) || "jsonb".equals(normalized)
-					|| "_json".equals(normalized) || "_jsonb".equals(normalized)
-					|| "json[]".equals(normalized) || "jsonb[]".equals(normalized);
-		}
-
-		protected boolean isKingBaseJdbcObject(Object value) {
-			Package pkg = value == null ? null : value.getClass().getPackage();
-			String packageName = pkg == null ? value == null ? "" : value.getClass().getName() : pkg.getName();
-			return packageName.equals("com.kingbase8") || packageName.startsWith("com.kingbase8.");
-		}
-
-		protected Object mapArrayValue(@NotNull SQLConfig<T, M, L> config, Object array, int jdbcType
+	protected Object mapArrayValue(@NotNull SQLConfig<T, M, L> config, Object array, int jdbcType
 			, String typeName, String label) throws Exception {
-			if (array == null || array.getClass().isArray() == false) {
-				return array;
-			}
-			int length = java.lang.reflect.Array.getLength(array);
-			List<Object> result = new ArrayList<>(length);
-			for (int i = 0; i < length; i++) {
-				result.add(mapResultValue(config, java.lang.reflect.Array.get(array, i), jdbcType, typeName, label));
-			}
-			return result;
+		if (array == null || array.getClass().isArray() == false) {
+			return array;
 		}
+		int length = java.lang.reflect.Array.getLength(array);
+		List<Object> result = new ArrayList<>(length);
+		for (int i = 0; i < length; i++) {
+			result.add(mapResultValue(config, java.lang.reflect.Array.get(array, i), jdbcType, typeName, label));
+		}
+		return result;
+	}
 
-		protected String readClob(Clob clob) throws Exception {
-			StringBuilder sb = new StringBuilder();
-			try (Reader reader = clob.getCharacterStream()) {
-				char[] buffer = new char[4096];
-				int length;
-				while ((length = reader.read(buffer)) >= 0) {
-					if (length > 0) {
-						sb.append(buffer, 0, length);
-					}
+	protected String readClob(Clob clob) throws Exception {
+		StringBuilder sb = new StringBuilder();
+		try (Reader reader = clob.getCharacterStream()) {
+			char[] buffer = new char[4096];
+			int length;
+			while ((length = reader.read(buffer)) >= 0) {
+				if (length > 0) {
+					sb.append(buffer, 0, length);
 				}
 			}
-			return sb.toString();
+		}
+		return sb.toString();
+	}
+
+	protected Object getKingbaseNumVal(Number value) {
+		if (value instanceof Double && !Double.isFinite((Double) value) || value instanceof Float && !Float.isFinite((Float) value)) {
+			return value.toString();
+		}
+		return getNumVal(value);
+	}
+
+	public Object getNumVal(Number value) {
+		if (value == null) {
+			return null;
 		}
 
-		protected Object getKingbaseNumVal(Number value) {
-			if (value instanceof Double && !Double.isFinite((Double) value) || value instanceof Float && !Float.isFinite((Float) value)) {
-				return value.toString();
-			}
-			return getNumVal(value);
+		if (value instanceof BigInteger) {
+			return ((BigInteger) value).toString();
 		}
 
-		public Object getNumVal(Number value) {
-			if (value == null) {
-				return null;
-			}
+		if (value instanceof BigDecimal) {
+			return ((BigDecimal) value).toString();
+		}
+		if (value instanceof Double && !Double.isFinite((Double) value)
+				|| value instanceof Float && !Float.isFinite((Float) value)) {
+			return value.toString();
+		}
 
-			if (value instanceof BigInteger) {
-				return ((BigInteger) value).toString();
-			}
+		double v = value.doubleValue();
+		// if (v > Integer.MAX_VALUE || v < Integer.MIN_VALUE) { // 避免前端/客户端拿到精度丢失甚至严重失真的值
+		// 	return value.toString();
+		// }
+		// JavaScript: Number.MAX_SAFE_INTEGER ~ Number.MIN_SAFE_INTEGER
+		if (v > 9007199254740991L || v < -9007199254740991L) { // 避免前端/客户端拿到精度丢失甚至严重失真的值
+			return value.toString();
+		}
 
-			if (value instanceof BigDecimal) {
-				return ((BigDecimal) value).toString();
-			}
-			if (value instanceof Double && !Double.isFinite((Double) value)
-					|| value instanceof Float && !Float.isFinite((Float) value)) {
-				return value.toString();
-			}
+		return value;
+	}
 
-			double v = value.doubleValue();
-			// if (v > Integer.MAX_VALUE || v < Integer.MIN_VALUE) { // 避免前端/客户端拿到精度丢失甚至严重失真的值
-			// 	return value.toString();
+
+	/**判断是否为JSON类型
+	 * @param config
+	 * @param label
+	 * @param rsmd
+	 * @param position
+	 * @return
+	 */
+	@Override
+	public boolean isJSONType(@NotNull SQLConfig<T, M, L> config, ResultSetMetaData rsmd, int position, String label) {
+		try {
+			long startTime = System.currentTimeMillis();
+			String column = rsmd.getColumnTypeName(position);
+			sqlResultDuration += System.currentTimeMillis() - startTime;
+			// nosql elasticSearch jdbc获取不到 字段类型
+			if (StringUtil.isEmpty(column)) {
+				return false;
+			}
+			//TODO CHAR和JSON类型的字段，getColumnType返回值都是1	，如果不用CHAR，改用VARCHAR，则可以用上面这行来提高性能。
+			//return rsmd.getColumnType(position) == 1;
+
+			return isJSONTypeName(column);
+		} catch (SQLException e) {
+			Log.e(TAG, "isJsonColumn failed", e);
+		}
+		//		List<String> json = config.getJson();
+		//		return json != null && json.contains(label);
+		return false;
+	}
+
+
+	@Override  // 重写是为了返回类型从 Statement 改为 PreparedStatement，避免其它方法出错
+	public PreparedStatement getStatement(@NotNull SQLConfig<T, M, L> config) throws Exception {
+		return getStatement(config, null);
+	}
+
+	@SuppressWarnings("unchecked")
+	private KingbaseMySQLCapabilities.Scope kingbaseMySQLExecutionScope() {
+		return KingbaseMySQLCapabilities.enter(this, config -> getConnection((SQLConfig<T, M, L>) config));
+	}
+
+	@Override
+	public PreparedStatement getStatement(@NotNull SQLConfig<T, M, L> config, String sql) throws Exception {
+		try (KingbaseMySQLCapabilities.Scope scope = kingbaseMySQLExecutionScope()) {
+			return getStatementWithSession(config, sql);
+		}
+	}
+
+	private PreparedStatement getStatementWithSession(SQLConfig<T, M, L> config, String sql) throws Exception {
+		boolean kingbase = config.isKingBaseCompatibilityMode();
+		Connection conn = getConnection(config);
+		if (kingbase && prepareDatabaseGeneratedId(config, conn)) {
+			// The caller may have generated SQL before metadata inspection. Rebuild it
+			// after removing APIJSON's synthetic id from the INSERT.
+			sql = null;
+		}
+		if (StringUtil.isEmpty(sql)) {
+			sql = config.gainSQL(config.isPrepared());
+		}
+
+		PreparedStatement statement; //创建Statement对象
+		if (StringUtil.isNotEmpty(config.getProcedure())) {
+			if (config.isKingBase()) {
+				try {
+					statement = conn.prepareCall(sql, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY);
+				} catch (SQLException e) {
+					// Some Kingbase JDBC/server combinations do not support scrollable cursors.
+					Log.e(TAG, "Kingbase scrollable ResultSet unavailable, falling back to forward-only: " + e.getMessage());
+					statement = conn.prepareCall(sql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
+				}
+			} else if (config.isMySQL() || config.isTiDB() || config.isMariaDB() || config.isOracle() || config.isSQLServer() || config.isDb2()
+					|| config.isPostgreSQL() || config.isCockroachDB() || config.isOpenGauss() || config.isTimescaleDB() || config.isQuestDB()
+			) {
+				statement = conn.prepareCall(sql, ResultSet.TYPE_SCROLL_SENSITIVE, ResultSet.CONCUR_UPDATABLE);
+			} else {
+				statement = conn.prepareCall(sql);
+			}
+		} else if (config.getMethod() == RequestMethod.POST && config.getId() == null) { //自增id
+			if (kingbase || config.isOracle()) {
+				// Oracle and Kingbase JDBC require the generated column name; the
+				// RETURN_GENERATED_KEYS flag alone may leave generatedKeys null.
+				String[] generatedColumns = {config.getIdKey()};
+				statement = conn.prepareStatement(sql, generatedColumns);
+			} else {
+				statement = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+			}
+		} else if (RequestMethod.isGetMethod(config.getMethod(), true)) {
+			// if (config.isPresto() || config.isTrino()) {
+			//    statement = getConnection(config).prepareStatement(sql); // , ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY, ResultSet.HOLD_CURSORS_OVER_COMMIT);
+			// } else {
+			//    statement = getConnection(config).prepareStatement(sql, ResultSet.TYPE_SCROLL_SENSITIVE, ResultSet.CONCUR_UPDATABLE);
 			// }
-			// JavaScript: Number.MAX_SAFE_INTEGER ~ Number.MIN_SAFE_INTEGER
-			if (v > 9007199254740991L || v < -9007199254740991L) { // 避免前端/客户端拿到精度丢失甚至严重失真的值
-				return value.toString();
-			}
 
-			return value;
+			// TODO 补充各种支持 TYPE_SCROLL_SENSITIVE 和 CONCUR_UPDATABLE 的数据库
+			if (kingbase) {
+				try {
+					statement = conn.prepareStatement(sql, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY);
+				} catch (SQLException e) {
+					// Some Kingbase JDBC/server combinations do not support scrollable cursors.
+					Log.e(TAG, "Kingbase scrollable ResultSet unavailable, falling back to forward-only: " + e.getMessage());
+					statement = conn.prepareStatement(sql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
+				}
+			} else if (config.isMySQL() || config.isTiDB() || config.isMariaDB() || config.isOracle() || config.isSQLServer() || config.isDb2()
+					|| config.isPostgreSQL() || config.isCockroachDB() || config.isOpenGauss() || config.isTimescaleDB() || config.isQuestDB()
+			) {
+				statement = conn.prepareStatement(sql, ResultSet.TYPE_SCROLL_SENSITIVE, ResultSet.CONCUR_UPDATABLE);
+			} else {
+				statement = conn.prepareStatement(sql);
+			}
+		} else {
+			statement = conn.prepareStatement(sql);
 		}
 
+		List<Object> valueList = config.isPrepared() ? config.getPreparedValueList() : null;
+		//		List<Object> withAsExprePreparedValueList = config.isPrepared() ? config.getWithAsExprePreparedValueList() : null;
+		//
+		//		// 不同数据库, 预编译mysql使用with-as
+		//		if (valueList != null && withAsExprePreparedValueList != null && withAsExprePreparedValueList.size() > 0) {
+		//			withAsExprePreparedValueList.addAll(valueList);
+		//			valueList = withAsExprePreparedValueList;
+		//			// 多条POST/PUT/DELETE语句的情况,需要重新初始化
+		//			config.setWithAsExprePreparedValueList(new ArrayList<>());
+		//		}
 
-		/**判断是否为JSON类型
-		 * @param config
-		 * @param label
-		 * @param rsmd
-		 * @param position
-		 * @return
-		 */
-		@Override
-		public boolean isJSONType(@NotNull SQLConfig<T, M, L> config, ResultSetMetaData rsmd, int position, String label) {
-			try {
-				long startTime = System.currentTimeMillis();
-				String column = rsmd.getColumnTypeName(position);
-				sqlResultDuration += System.currentTimeMillis() - startTime;
-				// nosql elasticSearch jdbc获取不到 字段类型
-				if(StringUtil.isEmpty(column)) {
-					return false;
-				}
-				//TODO CHAR和JSON类型的字段，getColumnType返回值都是1	，如果不用CHAR，改用VARCHAR，则可以用上面这行来提高性能。
-				//return rsmd.getColumnType(position) == 1;
-
-				return isJSONTypeName(column);
-			} catch (SQLException e) {
-				Log.e(TAG, "isJsonColumn failed", e);
+		if (valueList != null && valueList.isEmpty() == false) {
+			for (int i = 0; i < valueList.size(); i++) {
+				statement = setArgument(config, statement, i, valueList.get(i));
 			}
-			//		List<String> json = config.getJson();
-			//		return json != null && json.contains(label);
+		}
+		// statement.close();
+
+		Log.d(TAG, "statement = " + statement);
+		return statement;
+	}
+
+	/**
+	 * Kingbase SQL Server compatibility mode supports true IDENTITY columns. If
+	 * APIJSON supplied its fallback id, inspect the actual column metadata and
+	 * omit that id only when the database declares the column auto-generated.
+	 */
+	protected boolean prepareDatabaseGeneratedId(@NotNull SQLConfig<T, M, L> config, @NotNull Connection conn) throws Exception {
+		if (config.getId() == null || config.getMethod() != RequestMethod.POST || !(config.isIdGeneratedByAPIJSON()
+				&& (config.isKingBaseSQLServer() || config.isKingBaseOracle()) && isAutoGeneratedIdColumn(config, conn))
+		) {
 			return false;
 		}
 
-
-		@Override  // 重写是为了返回类型从 Statement 改为 PreparedStatement，避免其它方法出错
-		public PreparedStatement getStatement(@NotNull SQLConfig<T, M, L> config) throws Exception {
-			return getStatement(config, null);
+		List<String> columns = config.getColumn();
+		int idIndex = columns == null ? -1 : columns.indexOf(config.getIdKey());
+		if (idIndex < 0) {
+			return false;
 		}
 
-		@SuppressWarnings("unchecked")
-		private KingbaseMySQLCapabilities.Scope kingbaseMySQLExecutionScope() {
-			return KingbaseMySQLCapabilities.enter(this, config -> getConnection((SQLConfig<T, M, L>) config));
+		List<String> newColumns = new ArrayList<>(columns);
+		newColumns.remove(idIndex);
+		config.setColumn(newColumns);
+
+		List<List<Object>> values = config.getValues();
+		if (values != null) {
+			List<List<Object>> newValues = new ArrayList<>(values.size());
+			for (List<Object> row : values) {
+				List<Object> newRow = row == null ? null : new ArrayList<>(row);
+				if (newRow != null && idIndex < newRow.size()) {
+					newRow.remove(idIndex);
+				}
+				newValues.add(newRow);
+			}
+			config.setValues(newValues);
 		}
 
-		@Override
-		public PreparedStatement getStatement(@NotNull SQLConfig<T, M, L> config, String sql) throws Exception {
-			try (KingbaseMySQLCapabilities.Scope scope = kingbaseMySQLExecutionScope()) {
-				return getStatementWithSession(config, sql);
-			}
-		}
+		config.setId(null);
+		config.setIdGeneratedByAPIJSON(false);
+		return true;
+	}
 
-		private PreparedStatement getStatementWithSession(SQLConfig<T, M, L> config, String sql) throws Exception {
-			boolean kingbase = config.isKingBaseCompatibilityMode();
-			Connection conn = getConnection(config);
-			if (kingbase && prepareDatabaseGeneratedId(config, conn)) {
-				// The caller may have generated SQL before metadata inspection. Rebuild it
-				// after removing APIJSON's synthetic id from the INSERT.
-				sql = null;
-			}
-			if (StringUtil.isEmpty(sql)) {
-				sql = config.gainSQL(config.isPrepared());
-			}
-
-			PreparedStatement statement; //创建Statement对象
-			if (StringUtil.isNotEmpty(config.getProcedure())) {
-				if (config.isKingBase()) {
-					try {
-						statement = conn.prepareCall(sql, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY);
-					}
-					catch (SQLException e) {
-						// Some Kingbase JDBC/server combinations do not support scrollable cursors.
-						Log.e(TAG, "Kingbase scrollable ResultSet unavailable, falling back to forward-only: " + e.getMessage());
-						statement = conn.prepareCall(sql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
-					}
+	protected boolean isAutoGeneratedIdColumn(@NotNull SQLConfig<T, M, L> config, @NotNull Connection conn) throws SQLException {
+		String idKey = config.getIdKey();
+		DatabaseMetaData metadata = conn.getMetaData();
+		try (ResultSet columns = metadata.getColumns(config.gainSQLCatalog(), config.gainSQLSchema(), config.gainSQLTable(), idKey)) {
+			while (columns.next()) {
+				String columnName = columns.getString("COLUMN_NAME");
+				if (idKey.equalsIgnoreCase(columnName)
+						&& ("YES".equalsIgnoreCase(columns.getString("IS_AUTOINCREMENT"))
+						|| "YES".equalsIgnoreCase(columns.getString("IS_GENERATEDCOLUMN")))) {
+					return true;
 				}
-				else if (config.isMySQL() || config.isTiDB() || config.isMariaDB() || config.isOracle() || config.isSQLServer() || config.isDb2()
-						|| config.isPostgreSQL() || config.isCockroachDB() || config.isOpenGauss() || config.isTimescaleDB() || config.isQuestDB()
-				) {
-					statement = conn.prepareCall(sql, ResultSet.TYPE_SCROLL_SENSITIVE, ResultSet.CONCUR_UPDATABLE);
-				} else {
-					statement = conn.prepareCall(sql);
-				}
-			}
-			else if (config.getMethod() == RequestMethod.POST && config.getId() == null) { //自增id
-				if (kingbase || config.isOracle()) {
-					// Oracle and Kingbase JDBC require the generated column name; the
-					// RETURN_GENERATED_KEYS flag alone may leave generatedKeys null.
-					String[] generatedColumns = {config.getIdKey()};
-					statement = conn.prepareStatement(sql, generatedColumns);
-				} else {
-					statement = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
-				}
-			}
-			else if (RequestMethod.isGetMethod(config.getMethod(), true)) {
-				// if (config.isPresto() || config.isTrino()) {
-				//    statement = getConnection(config).prepareStatement(sql); // , ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY, ResultSet.HOLD_CURSORS_OVER_COMMIT);
-				// } else {
-				//    statement = getConnection(config).prepareStatement(sql, ResultSet.TYPE_SCROLL_SENSITIVE, ResultSet.CONCUR_UPDATABLE);
-				// }
-
-				// TODO 补充各种支持 TYPE_SCROLL_SENSITIVE 和 CONCUR_UPDATABLE 的数据库
-				if (kingbase) {
-					try {
-						statement = conn.prepareStatement(sql, ResultSet.TYPE_SCROLL_INSENSITIVE, ResultSet.CONCUR_READ_ONLY);
-					}
-					catch (SQLException e) {
-						// Some Kingbase JDBC/server combinations do not support scrollable cursors.
-						Log.e(TAG, "Kingbase scrollable ResultSet unavailable, falling back to forward-only: " + e.getMessage());
-						statement = conn.prepareStatement(sql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
-					}
-				}
-				else if (config.isMySQL() || config.isTiDB() || config.isMariaDB() || config.isOracle() || config.isSQLServer() || config.isDb2()
-						|| config.isPostgreSQL() || config.isCockroachDB() || config.isOpenGauss() || config.isTimescaleDB() || config.isQuestDB()
-				) {
-					statement = conn.prepareStatement(sql, ResultSet.TYPE_SCROLL_SENSITIVE, ResultSet.CONCUR_UPDATABLE);
-				} else {
-					statement = conn.prepareStatement(sql);
-				}
-			}
-			else {
-				statement = conn.prepareStatement(sql);
-			}
-
-			List<Object> valueList = config.isPrepared() ? config.getPreparedValueList() : null;
-			//		List<Object> withAsExprePreparedValueList = config.isPrepared() ? config.getWithAsExprePreparedValueList() : null;
-			//
-			//		// 不同数据库, 预编译mysql使用with-as
-			//		if (valueList != null && withAsExprePreparedValueList != null && withAsExprePreparedValueList.size() > 0) {
-			//			withAsExprePreparedValueList.addAll(valueList);
-			//			valueList = withAsExprePreparedValueList;
-			//			// 多条POST/PUT/DELETE语句的情况,需要重新初始化
-			//			config.setWithAsExprePreparedValueList(new ArrayList<>());
-			//		}
-
-			if (valueList != null && valueList.isEmpty() == false) {
-				for (int i = 0; i < valueList.size(); i++) {
-					statement = setArgument(config, statement, i, valueList.get(i));
-				}
-			}
-			// statement.close();
-
-			Log.d(TAG, "statement = " + statement);
-			return statement;
-		}
-
-		/**
-		 * Kingbase SQL Server compatibility mode supports true IDENTITY columns. If
-		 * APIJSON supplied its fallback id, inspect the actual column metadata and
-		 * omit that id only when the database declares the column auto-generated.
-		 */
-		protected boolean prepareDatabaseGeneratedId(@NotNull SQLConfig<T, M, L> config, @NotNull Connection conn) throws Exception {
-			if (config.getId() == null || config.getMethod() != RequestMethod.POST || ! ( config.isIdGeneratedByAPIJSON()
-					&& (config.isKingBaseSQLServer() || config.isKingBaseOracle()) && isAutoGeneratedIdColumn(config, conn) )
-			) {
-				return false;
-			}
-
-			List<String> columns = config.getColumn();
-			int idIndex = columns == null ? -1 : columns.indexOf(config.getIdKey());
-			if (idIndex < 0) {
-				return false;
-			}
-
-			List<String> newColumns = new ArrayList<>(columns);
-			newColumns.remove(idIndex);
-			config.setColumn(newColumns);
-
-			List<List<Object>> values = config.getValues();
-			if (values != null) {
-				List<List<Object>> newValues = new ArrayList<>(values.size());
-				for (List<Object> row : values) {
-					List<Object> newRow = row == null ? null : new ArrayList<>(row);
-					if (newRow != null && idIndex < newRow.size()) {
-						newRow.remove(idIndex);
-					}
-					newValues.add(newRow);
-				}
-				config.setValues(newValues);
-			}
-
-			config.setId(null);
-			config.setIdGeneratedByAPIJSON(false);
-			return true;
-		}
-
-		protected boolean isAutoGeneratedIdColumn(@NotNull SQLConfig<T, M, L> config, @NotNull Connection conn) throws SQLException {
-			String idKey = config.getIdKey();
-			DatabaseMetaData metadata = conn.getMetaData();
-			try (ResultSet columns = metadata.getColumns(config.gainSQLCatalog(), config.gainSQLSchema(), config.gainSQLTable(), idKey)) {
-				while (columns.next()) {
-					String columnName = columns.getString("COLUMN_NAME");
-					if (idKey.equalsIgnoreCase(columnName)
-							&& ("YES".equalsIgnoreCase(columns.getString("IS_AUTOINCREMENT"))
-							|| "YES".equalsIgnoreCase(columns.getString("IS_GENERATEDCOLUMN")))) {
-						return true;
-					}
-				}
-			}
-
-			// Some Kingbase JDBC versions leave IS_AUTOINCREMENT blank in
-			// DatabaseMetaData but expose it correctly through result metadata.
-			String q = config.getQuote();
-			String schema = config.gainSQLSchema();
-			String tablePath = (StringUtil.isEmpty(schema, true) ? "" : q + schema + q + ".")
-					+ q + config.gainSQLTable() + q;
-			String probeSql = "SELECT " + q + idKey + q + " FROM " + tablePath + " WHERE 1 = 0"; // FIXME 太耗时了，应该加缓存
-			try (PreparedStatement probe = conn.prepareStatement(probeSql); ResultSet rs = probe.executeQuery()) {
-				return rs.getMetaData().isAutoIncrement(1);
 			}
 		}
 
-		public PreparedStatement setArgument(@NotNull SQLConfig<T, M, L> config, @NotNull PreparedStatement statement, int index, Object value) throws SQLException {
-			if (config.isKingBaseMySQL() || config.isKingBaseOracle() || config.isKingBaseSQLServer()) {
-				// Standard JDBC value interfaces must be bound before vendor-specific
-				// setObject inference. This does not require a parameter metadata query.
-				if (value instanceof NClob) {
-					statement.setNClob(index + 1, (NClob) value);
-					return statement;
-				}
-				if (value instanceof Blob) {
-					statement.setBlob(index + 1, (Blob) value);
-					return statement;
-				}
-				if (value instanceof Clob) {
-					statement.setClob(index + 1, (Clob) value);
-					return statement;
-				}
-				if (value instanceof SQLXML) {
-					statement.setSQLXML(index + 1, (SQLXML) value);
-					return statement;
-				}
-				if (value instanceof RowId) {
-					statement.setRowId(index + 1, (RowId) value);
-					return statement;
-				}
-			}
-			if (config.isKingBaseMySQL()) {
-				setKingbaseMySQLArgument(statement, index + 1, value);
+		// Some Kingbase JDBC versions leave IS_AUTOINCREMENT blank in
+		// DatabaseMetaData but expose it correctly through result metadata.
+		String q = config.getQuote();
+		String schema = config.gainSQLSchema();
+		String tablePath = (StringUtil.isEmpty(schema, true) ? "" : q + schema + q + ".")
+				+ q + config.gainSQLTable() + q;
+		String probeSql = "SELECT " + q + idKey + q + " FROM " + tablePath + " WHERE 1 = 0"; // FIXME 太耗时了，应该加缓存
+		try (PreparedStatement probe = conn.prepareStatement(probeSql); ResultSet rs = probe.executeQuery()) {
+			return rs.getMetaData().isAutoIncrement(1);
+		}
+	}
+
+	public PreparedStatement setArgument(@NotNull SQLConfig<T, M, L> config, @NotNull PreparedStatement statement, int index, Object value) throws SQLException {
+		if (config.isKingBaseMySQL() || config.isKingBaseOracle() || config.isKingBaseSQLServer()) {
+			// Standard JDBC value interfaces must be bound before vendor-specific
+			// setObject inference. This does not require a parameter metadata query.
+			if (value instanceof NClob) {
+				statement.setNClob(index + 1, (NClob) value);
 				return statement;
-			}
-			if (config.isKingBaseOracle()) {
-				setKingbaseOracleArgument(statement, index + 1, value);
-				return statement;
-			}
-			if (config.isKingBaseSQLServer()) {
-				setKingbaseSQLServerArgument(statement, index + 1, value);
-				return statement;
-			}
-
-			if (config.isKingBase() && value != null
-					&& (value instanceof Map || value instanceof Collection || value.getClass().isArray())) {
-				statement.setObject(index + 1, JSON.toJSONString(value), Types.OTHER);
-				return statement;
-			}
-
-			//JSON.isBooleanOrNumberOrString(v) 解决 PostgreSQL: Can't infer the SQL type to use for an instance of com.alibaba.fastjson.JSONList
-			if (apijson.JSON.isBoolOrNumOrStr(value)) {
-				statement.setObject(index + 1, value); //PostgreSQL JDBC 不支持隐式类型转换 tinyint = varchar 报错
-			}
-			else {
-				statement.setString(index + 1, value == null ? null : value.toString()); //MySQL setObject 不支持 JSON 类型
-			}
-			return statement;
-		}
-
-		/**
-		 * The deployed V008R006B0001 driver's MySQL binary array binding corrupts
-		 * false elements and fails for bytea[]. Its own textual array representation
-		 * can instead be parsed by the target parameter type without losing values.
-		 * Other JDBC Array implementations retain their standard binding contract.
-		 */
-		protected void setKingbaseArrayArgument(PreparedStatement statement, int parameterIndex, java.sql.Array value) throws SQLException {
-			if (isKingBaseJdbcObject(value)) {
-				statement.setObject(parameterIndex, value.toString(), Types.OTHER);
-			}
-			else {
-				statement.setArray(parameterIndex, value);
-			}
-		}
-
-		protected void setKingbaseMySQLArgument(@NotNull PreparedStatement statement, int parameterIndex, Object value) throws SQLException {
-			int jdbcType = Types.OTHER;
-			String typeName = "";
-			try {
-				ParameterMetaData metadata = statement.getParameterMetaData();
-				if (metadata != null) {
-					jdbcType = metadata.getParameterType(parameterIndex);
-					typeName = normalizeJdbcTypeName(metadata.getParameterTypeName(parameterIndex));
-				}
-			}
-			catch (SQLException ignored) {
-				// The driver may not expose parameter metadata until execution.
-			}
-
-			if (value == null) {
-				if (jdbcType == Types.NULL || jdbcType == 0) {
-					statement.setObject(parameterIndex, null);
-				}
-				else {
-					statement.setNull(parameterIndex, jdbcType);
-				}
-				return;
-			}
-			if (value instanceof byte[]) {
-				statement.setBytes(parameterIndex, (byte[]) value);
-				return;
-			}
-			if (value instanceof java.sql.Array) {
-				setKingbaseArrayArgument(statement, parameterIndex, (java.sql.Array) value);
-				return;
-			}
-			if (value instanceof Map || value instanceof Collection || value.getClass().isArray()) {
-				String json = JSON.toJSONString(value);
-				statement.setObject(parameterIndex, json, Types.OTHER);
-				return;
-			}
-			if (value instanceof UUID) {
-				String json = JSON.toJSONString(value);
-				if (jdbcType == Types.OTHER || isJSONTypeName(typeName)) {
-					statement.setObject(parameterIndex, json, Types.OTHER);
-				}
-				else {
-					statement.setString(parameterIndex, json);
-				}
-				return;
-			}
-
-			statement.setObject(parameterIndex, value);
-		}
-
-		protected void setKingbaseOracleArgument(@NotNull PreparedStatement statement, int parameterIndex, Object value) throws SQLException {
-			int jdbcType = Types.OTHER;
-			String typeName = "";
-			try {
-				ParameterMetaData metadata = statement.getParameterMetaData();
-				if (metadata != null) {
-					jdbcType = metadata.getParameterType(parameterIndex);
-					typeName = normalizeJdbcTypeName(metadata.getParameterTypeName(parameterIndex));
-				}
-			}
-			catch (SQLException ignored) {
-				// Kingbase JDBC may defer parameter metadata until the statement executes.
-			}
-
-			if (value == null) {
-				if (jdbcType == Types.NULL || jdbcType == 0 || jdbcType == Types.OTHER && typeName.isEmpty()) {
-					statement.setObject(parameterIndex, null);
-				}
-				else {
-					statement.setNull(parameterIndex, jdbcType == Types.BIT || jdbcType == Types.NCHAR ? Types.OTHER : jdbcType);
-				}
-				return;
-			}
-			if (value instanceof Boolean && (jdbcType == Types.BIT || "bit".equals(typeName))) {
-				statement.setObject(parameterIndex, (Boolean) value ? "1" : "0", Types.OTHER);
-				return;
-			}
-			if (value instanceof Timestamp && "timestamptz".equals(typeName)) {
-				statement.setObject(parameterIndex, ((Timestamp) value).toInstant().toString(), Types.OTHER);
-				return;
-			}
-			if (value instanceof Time && "timetz".equals(typeName)) {
-				statement.setObject(parameterIndex, value.toString(), Types.OTHER);
-				return;
-			}
-			if (value instanceof byte[]) {
-				statement.setBytes(parameterIndex, (byte[]) value);
-				return;
 			}
 			if (value instanceof Blob) {
-				statement.setBlob(parameterIndex, (Blob) value);
-				return;
+				statement.setBlob(index + 1, (Blob) value);
+				return statement;
 			}
 			if (value instanceof Clob) {
-				statement.setClob(parameterIndex, (Clob) value);
-				return;
-			}
-			if (value instanceof java.sql.Array) {
-				setKingbaseArrayArgument(statement, parameterIndex, (java.sql.Array) value);
-				return;
-			}
-			if (value instanceof Map || value instanceof Collection || value.getClass().isArray()) {
-				String json = JSON.toJSONString(value);
-				if (isJSONTypeName(typeName) || jdbcType == Types.OTHER) {
-					statement.setObject(parameterIndex, json, Types.OTHER);
-				}
-				else if (jdbcType == Types.CLOB || jdbcType == Types.NCLOB) {
-					statement.setString(parameterIndex, json);
-				}
-				else {
-					statement.setString(parameterIndex, json);
-				}
-				return;
-			}
-			if (value instanceof java.util.Date && !(value instanceof java.sql.Date)
-					&& !(value instanceof Time) && !(value instanceof Timestamp)) {
-				statement.setTimestamp(parameterIndex, new Timestamp(((java.util.Date) value).getTime()));
-				return;
-			}
-			if (value instanceof UUID) {
-				String json = JSON.toJSONString(value);
-				if (jdbcType == Types.OTHER || isJSONTypeName(typeName)) {
-					statement.setObject(parameterIndex, json, Types.OTHER);
-				}
-				else {
-					statement.setString(parameterIndex, json);
-				}
-				return;
-			}
-			statement.setObject(parameterIndex, value);
-		}
-
-		protected void setKingbaseSQLServerArgument(@NotNull PreparedStatement statement, int parameterIndex, Object value) throws SQLException {
-			int jdbcType = Types.OTHER;
-			String typeName = "";
-			try {
-				ParameterMetaData metadata = statement.getParameterMetaData();
-				if (metadata != null) {
-					jdbcType = metadata.getParameterType(parameterIndex);
-					typeName = normalizeJdbcTypeName(metadata.getParameterTypeName(parameterIndex));
-				}
-			}
-			catch (SQLException ignored) {
-				// Kingbase JDBC may defer parameter metadata until execution.
-			}
-
-			// Kingbase SQL Server bigint is distinct from the driver's int8.
-			if (jdbcType == Types.BIGINT && "bigint".equals(typeName)
-					&& (value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte)) {
-				statement.setObject(parameterIndex, value.toString(), Types.OTHER);
-				return;
-			}
-			if (value == null) {
-				if (jdbcType == Types.NULL || jdbcType == 0 || jdbcType == Types.OTHER && typeName.isEmpty()) {
-					statement.setObject(parameterIndex, null);
-				}
-				else {
-					statement.setNull(parameterIndex, jdbcType == Types.BIT || jdbcType == Types.NCHAR ? Types.OTHER : jdbcType);
-				}
-				return;
-			}
-			if (value instanceof Boolean && (jdbcType == Types.BIT || "bit".equals(typeName))) {
-				statement.setObject(parameterIndex, (Boolean) value ? "1" : "0", Types.OTHER);
-				return;
-			}
-			if (value instanceof Timestamp && "timestamptz".equals(typeName)) {
-				statement.setObject(parameterIndex, ((Timestamp) value).toInstant().toString(), Types.OTHER);
-				return;
-			}
-			if (value instanceof Time && "timetz".equals(typeName)) {
-				statement.setObject(parameterIndex, value.toString(), Types.OTHER);
-				return;
-			}
-			if (value instanceof byte[]) {
-				statement.setBytes(parameterIndex, (byte[]) value);
-				return;
-			}
-			if (value instanceof Blob) {
-				statement.setBlob(parameterIndex, (Blob) value);
-				return;
-			}
-			if (value instanceof Clob) {
-				statement.setClob(parameterIndex, (Clob) value);
-				return;
+				statement.setClob(index + 1, (Clob) value);
+				return statement;
 			}
 			if (value instanceof SQLXML) {
-				statement.setSQLXML(parameterIndex, (SQLXML) value);
-				return;
+				statement.setSQLXML(index + 1, (SQLXML) value);
+				return statement;
 			}
-			if (value instanceof java.sql.Array) {
-				setKingbaseArrayArgument(statement, parameterIndex, (java.sql.Array) value);
-				return;
-			}
-			if (value instanceof Map || value instanceof Collection || value.getClass().isArray()) {
-				String serialized = JSON.toJSONString(value);
-				if (isJSONTypeName(typeName) || jdbcType == Types.OTHER) {
-					statement.setObject(parameterIndex, serialized, Types.OTHER);
-				}
-				else if (jdbcType == Types.NCHAR || jdbcType == Types.NVARCHAR || jdbcType == Types.LONGNVARCHAR) {
-					statement.setNString(parameterIndex, serialized);
-				}
-				else {
-					statement.setString(parameterIndex, serialized);
-				}
-				return;
-			}
-			if (value instanceof java.util.Date && !(value instanceof java.sql.Date)
-					&& !(value instanceof Time) && !(value instanceof Timestamp)) {
-				statement.setTimestamp(parameterIndex, new Timestamp(((java.util.Date) value).getTime()));
-				return;
-			}
-			if (value instanceof UUID) {
-				statement.setObject(parameterIndex, value);
-				return;
-			}
-			statement.setObject(parameterIndex, value);
-		}
-
-		protected Map<String, Connection> connectionMap = new HashMap<>();
-		public Map<String, Connection> getConnectionMap() {
-			if (connectionMap == null) {
-				connectionMap = new HashMap<>();
-			}
-			return connectionMap;
-		}
-
-		protected Connection connection;
-		@NotNull
-		public Connection getConnection(String key) throws Exception {
-			return getConnectionMap().get(key);
-		}
-		public Connection putConnection(String key, Connection connection) throws Exception {
-			return getConnectionMap().put(key, connection);
-		}
-
-		@NotNull
-		@Override
-		public Connection getConnection(@NotNull SQLConfig<T, M, L> config) throws Exception {
-			String connectionKey = getConnectionKey(config);
-			connection = getConnection(connectionKey);
-			if (connection == null || connection.isClosed()) {
-				Log.i(TAG, "select  connection " + (connection == null ? " = null" : ("isClosed = " + connection.isClosed()))) ;
-				// PostgreSQL 不允许 cross-database
-				connection = DriverManager.getConnection(config.gainDBUri(), config.gainDBAccount(), config.gainDBPassword());
-				putConnection(connectionKey, connection);
-			}
-
-			// TDengine 驱动内部事务处理方法都是空实现，手动 commit 无效
-			int ti = config.isTDengine() ? Connection.TRANSACTION_NONE : getTransactionIsolation();
-			if (ti != Connection.TRANSACTION_NONE) { //java.sql.SQLException: Transaction isolation level NONE not supported by MySQL
-				begin(ti);
-			}
-
-			return connection;
-		}
-
-		public String getConnectionKey(@NotNull SQLConfig<T, M, L> config) {
-			return getConnectionKey(config.getDatabase(), config.getDatasource(), config.getNamespace(), config.getCatalog());
-		}
-		public String getConnectionKey(String database, String datasource, String namespace, String catalog) {
-			return database + "-" + datasource + "-" + namespace + "-" + catalog;
-		}
-
-		//事务处理 <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
-		private int transactionIsolation;
-		@Override
-		public int getTransactionIsolation() {
-			return transactionIsolation;
-		}
-		@Override
-		public void setTransactionIsolation(int transactionIsolation) {
-			this.transactionIsolation = transactionIsolation;
-		}
-
-		protected Map<Connection, Integer> isolationMap = new LinkedHashMap<>();
-		@Override
-		public void begin(int transactionIsolation) throws SQLException {
-			Log.d("\n\n" + TAG, "<<<<<<<<<<<<<< TRANSACTION begin transactionIsolation = " + transactionIsolation + " >>>>>>>>>>>>>>>>>>>>>>> \n\n");
-			// 不做判断，如果掩盖了问题，调用层都不知道为啥事务没有提交成功
-			//		if (connection == null || connection.isClosed()) {
-			//			return;
-			//		}
-
-			// 将所有连接设置隔离级别，且禁止自动提交，需要以下代码来 commit/rollback
-			Collection<Connection> connections = connectionMap == null ? null : connectionMap.values();
-			if (connections != null) {
-				for (Connection connection : connections) {
-					try {
-						Integer isolation = isolationMap.get(connection);
-						if (isolation == null || isolation != transactionIsolation) { // 只设置一次 Isolation 等级 PG 及 MySQL 某些版本重复设置事务等级会报错
-							isolationMap.put(connection, transactionIsolation);
-
-							connection.setTransactionIsolation(transactionIsolation); // 这句导致 TDengine 驱动报错
-							if (isolation == null) {
-								connection.setAutoCommit(false); // java.sql.SQLException: Can''t call commit when autocommit=true
-							}
-						}
-					}
-					catch (SQLException e) {
-						Log.e(TAG, "setAutoCommit failed in rollback", e);
-					}
-				}
+			if (value instanceof RowId) {
+				statement.setRowId(index + 1, (RowId) value);
+				return statement;
 			}
 		}
-
-		@Override
-		public void rollback() throws SQLException {
-			Log.d("\n\n" + TAG, "<<<<<<<<<<<<<< TRANSACTION rollback >>>>>>>>>>>>>>>>>>>>>>> \n\n");
-			//权限校验不通过，connection 也不会生成，还是得判断  //不做判断，如果掩盖了问题，调用层都不知道为啥事务没有提交成功
-//		if (connection == null) { // || connection.isClosed()) {
-//			return;
-//		}
-
-			// 将所有连接进行回滚
-			Collection<Connection> connections = connectionMap == null ? null : connectionMap.values();
-			if (connections != null) {
-				for (Connection connection : connections) {
-					try {
-						if (connection != null && connection.isClosed() == false) {
-							connection.rollback();
-							connection.setAutoCommit(true);
-
-							isolationMap.remove(connection);
-						}
-					}
-					catch (SQLException e) {
-						Log.e(TAG, "rollback failed", e);
-					}
-				}
-			}
+		if (config.isKingBaseMySQL()) {
+			setKingbaseMySQLArgument(statement, index + 1, value);
+			return statement;
+		}
+		if (config.isKingBaseOracle()) {
+			setKingbaseOracleArgument(statement, index + 1, value);
+			return statement;
+		}
+		if (config.isKingBaseSQLServer()) {
+			setKingbaseSQLServerArgument(statement, index + 1, value);
+			return statement;
 		}
 
-		@Override
-		public void rollback(Savepoint savepoint) throws SQLException {
-			Log.d("\n\n" + TAG, "<<<<<<<<<<<<<< TRANSACTION rollback savepoint " + (savepoint == null ? "" : "!") + "= null >>>>>>>>>>>>>>>>>>>>>>> \n\n");
-			if (savepoint == null) {
-				rollback();
-				return;
-			}
-
-			//权限校验不通过，connection 也不会生成，还是得判断  //不做判断，如果掩盖了问题，调用层都不知道为啥事务没有提交成功
-//		if (connection == null) { // || connection.isClosed()) {
-//			return;
-//		}
-
-			// 将所有连接进行回滚
-			Collection<Connection> connections = connectionMap == null ? null : connectionMap.values();
-			if (connections != null) {
-				for (Connection connection : connections) {
-					try {
-						if (connection != null && connection.isClosed() == false) {
-							connection.rollback(savepoint);
-							connection.setAutoCommit(true);
-
-							isolationMap.remove(connection);
-						}
-					}
-					catch (SQLException e) {
-						Log.e(TAG, "rollback with savepoint failed", e);
-					}
-				}
-			}
+		if (config.isKingBase() && value != null
+				&& (value instanceof Map || value instanceof Collection || value.getClass().isArray())) {
+			statement.setObject(index + 1, JSON.toJSONString(value), Types.OTHER);
+			return statement;
 		}
 
-		@Override
-		public void commit() throws SQLException {
-			Log.d("\n\n" + TAG, "<<<<<<<<<<<<<< TRANSACTION commit >>>>>>>>>>>>>>>>>>>>>>> \n\n");
-			//权限校验不通过，connection 也不会生成，还是得判断  //不做判断，如果掩盖了问题，调用层都不知道为啥事务没有提交成功
-//		if (connection == null) { // || connection.isClosed()) {
-//			return;
-//		}
-
-			// 将所有连接进行提交
-			Collection<Connection> connections = connectionMap == null ? null : connectionMap.values();
-			if (connections != null) {
-				for (Connection connection : connections) {
-					try {
-						if (connection != null && connection.isClosed() == false) {
-							connection.commit();
-
-							isolationMap.remove(connection);
-						}
-					}
-					catch (SQLException e) {
-						Log.e(TAG, "commit failed", e);
-					}
-				}
-			}
+		//JSON.isBooleanOrNumberOrString(v) 解决 PostgreSQL: Can't infer the SQL type to use for an instance of com.alibaba.fastjson.JSONList
+		if (apijson.JSON.isBoolOrNumOrStr(value)) {
+			statement.setObject(index + 1, value); //PostgreSQL JDBC 不支持隐式类型转换 tinyint = varchar 报错
+		} else {
+			statement.setString(index + 1, value == null ? null : value.toString()); //MySQL setObject 不支持 JSON 类型
 		}
-		//事务处理 >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-
-		/**关闭连接，释放资源
-		 */
-		@Override
-		public void close() {
-			cacheMap.clear();
-			cacheMap = null;
-
-			generatedSQLCount = 0;
-			cachedSQLCount = 0;
-			executedSQLCount = 0;
-
-			if (connectionMap == null || connectionMap.isEmpty()) {
-				return;
-			}
-
-			Collection<Connection> connections = connectionMap.values();
-			if (connections != null) {
-				for (Connection connection : connections) {
-					try {
-						if (connection != null && connection.isClosed() == false) {
-							connection.close();
-						}
-					}
-					catch (SQLException e) {
-						Log.e(TAG, "close connection failed", e);
-					}
-				}
-			}
-
-			connectionMap.clear();
-			connectionMap = null;
-		}
-
-		@Override
-		public ResultSet executeQuery(@NotNull SQLConfig<T, M, L> config, String sql) throws Exception {
-			try (KingbaseMySQLCapabilities.Scope scope = kingbaseMySQLExecutionScope()) {
-				return executeQueryWithSession(config, sql);
-			}
-		}
-
-		private ResultSet executeQueryWithSession(SQLConfig<T, M, L> config, String sql) throws Exception {
-			if (config.isPrepared() == false || config.isTDengine() // TDengine JDBC 不支持 PreparedStatement
-					|| (config.isExplain() && (config.isPresto() || config.isTrino()))) { // Presto JDBC 0.277 在 EXPLAIN 模式下预编译值不会替代 ? 占位导致报错
-
-				Connection conn = getConnection(config);
-				Statement stt = conn.createStatement();
-				// Statement stt = config.isTDengine()
-				//        ? conn.createStatement() // fix Presto: ResultSet: Exception: set type is TYPE_FORWARD_ONLY, Result set concurrency must be CONCUR_READ_ONLY
-				//        : conn.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY, ResultSet.HOLD_CURSORS_OVER_COMMIT);
-
-				return executeQuery(stt, StringUtil.isEmpty(sql) ? config.gainSQL(false) : sql);
-			}
-
-			// Presto JDBC 0.277 在 EXPLAIN 模式下预编译值不会替代 ? 占位导致报错
-			/** FIXME 表对象哪前置执行存储过程，
-			 * "@explain": true 时 报错 Cannot invoke "String.toUpperCase()" because "keyName" is null
-			 * "@explain": false 时返回 "TABLE_CAT": "sys", "TABLE_NAME": "Comment" 这种 EXPLAIN 的字段
-			 * {
-			 *     "User": {
-			 *         "id": 82001,
-			 *         "@explain": true, // SQLError.createSQLException(SQLError.java:121): Cannot invoke "String.toUpperCase()" because "keyName" is null
-			 *         "@key-()": "getCommentByUserId(id,3,0)"
-			 *     }
-			 * }
-			 */
-
-			PreparedStatement stt = getStatement(config, sql);
-			ResultSet rs = stt.executeQuery();  //PreparedStatement 不用传 SQL
-			//		if (config.isExplain() && (config.isSQLServer() || config.isOracle())) {
-			// FIXME 返回的是 boolean 值			rs = stt.getMoreResults(Statement.CLOSE_CURRENT_RESULT);
-			//		}
-
-			return rs;
-		}
-
-
-		@Override
-		public int executeUpdate(@NotNull SQLConfig<T, M, L> config, String sql) throws Exception {
-			boolean isPost = config.getId() == null && config.getMethod() == RequestMethod.POST;
-			int count;
-			Statement stt;
-			if (config.isTDengine()) {
-				Connection conn = getConnection(config);
-				stt = conn.createStatement();
-				// stt = config.isTDengine()
-				//        ? conn.createStatement() // fix Presto: ResultSet: Exception: set type is TYPE_FORWARD_ONLY, Result set concurrency must be CONCUR_READ_ONLY
-				//        : conn.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY, ResultSet.HOLD_CURSORS_OVER_COMMIT);
-
-				count = stt.executeUpdate(StringUtil.isEmpty(sql) ? config.gainSQL(false) : sql);
-			}
-			else {
-				stt = getStatement(config);
-				PreparedStatement preparedStatement = (PreparedStatement) stt;
-				if (isPost && config.isKingBaseSQLServer()) {
-					// Kingbase SQL Server mode returns IDENTITY as a regular result set named
-					// GENERATED_KEYS. Its executeUpdate() returns -1 and getGeneratedKeys()
-					// raises SQLState 02000 with the V009R001C010 driver.
-					boolean hasResultSet = preparedStatement.execute();
-					count = preparedStatement.getUpdateCount();
-					if (hasResultSet) {
-						try (ResultSet rs = preparedStatement.getResultSet()) {
-							if (rs != null && rs.next()) {
-								config.setId(rs.getLong(1));
-								count = 1;
-							}
-						}
-					}
-				}
-				else {
-					count = preparedStatement.executeUpdate();  // PreparedStatement 不用传 SQL
-				}
-			}
-
-			if (count <= 0 && config.isHive()) {
-				count = 1;
-			}
-
-			if (isPost) {  // 自增id
-				try (ResultSet rs = stt.getGeneratedKeys()) {
-					if (rs != null && rs.next()) {
-						config.setId(rs.getLong(1));
-					}
-				}
-			}
-
-			return count;
-		}
-
-
+		return statement;
 	}
+
+	/**
+	 * The deployed V008R006B0001 driver's MySQL binary array binding corrupts
+	 * false elements and fails for bytea[]. Its own textual array representation
+	 * can instead be parsed by the target parameter type without losing values.
+	 * Other JDBC Array implementations retain their standard binding contract.
+	 */
+	protected void setKingbaseArrayArgument(PreparedStatement statement, int parameterIndex, java.sql.Array value) throws SQLException {
+		if (isKingBaseJdbcObject(value)) {
+			statement.setObject(parameterIndex, value.toString(), Types.OTHER);
+		} else {
+			statement.setArray(parameterIndex, value);
+		}
+	}
+
+	protected void setKingbaseMySQLArgument(@NotNull PreparedStatement statement, int parameterIndex, Object value) throws SQLException {
+		int jdbcType = Types.OTHER;
+		String typeName = "";
+		try {
+			ParameterMetaData metadata = statement.getParameterMetaData();
+			if (metadata != null) {
+				jdbcType = metadata.getParameterType(parameterIndex);
+				typeName = normalizeJdbcTypeName(metadata.getParameterTypeName(parameterIndex));
+			}
+		} catch (SQLException ignored) {
+			// The driver may not expose parameter metadata until execution.
+		}
+
+		if (value == null) {
+			if (jdbcType == Types.NULL || jdbcType == 0) {
+				statement.setObject(parameterIndex, null);
+			} else {
+				statement.setNull(parameterIndex, jdbcType);
+			}
+			return;
+		}
+		if (value instanceof byte[]) {
+			statement.setBytes(parameterIndex, (byte[]) value);
+			return;
+		}
+		if (value instanceof java.sql.Array) {
+			setKingbaseArrayArgument(statement, parameterIndex, (java.sql.Array) value);
+			return;
+		}
+		if (value instanceof Map || value instanceof Collection || value.getClass().isArray()) {
+			String json = JSON.toJSONString(value);
+			statement.setObject(parameterIndex, json, Types.OTHER);
+			return;
+		}
+		if (value instanceof UUID) {
+			String json = JSON.toJSONString(value);
+			if (jdbcType == Types.OTHER || isJSONTypeName(typeName)) {
+				statement.setObject(parameterIndex, json, Types.OTHER);
+			} else {
+				statement.setString(parameterIndex, json);
+			}
+			return;
+		}
+
+		statement.setObject(parameterIndex, value);
+	}
+
+	protected void setKingbaseOracleArgument(@NotNull PreparedStatement statement, int parameterIndex, Object value) throws SQLException {
+		int jdbcType = Types.OTHER;
+		String typeName = "";
+		try {
+			ParameterMetaData metadata = statement.getParameterMetaData();
+			if (metadata != null) {
+				jdbcType = metadata.getParameterType(parameterIndex);
+				typeName = normalizeJdbcTypeName(metadata.getParameterTypeName(parameterIndex));
+			}
+		} catch (SQLException ignored) {
+			// Kingbase JDBC may defer parameter metadata until the statement executes.
+		}
+
+		if (value == null) {
+			if (jdbcType == Types.NULL || jdbcType == 0 || jdbcType == Types.OTHER && typeName.isEmpty()) {
+				statement.setObject(parameterIndex, null);
+			} else {
+				statement.setNull(parameterIndex, jdbcType == Types.BIT || jdbcType == Types.NCHAR ? Types.OTHER : jdbcType);
+			}
+			return;
+		}
+		if (value instanceof Boolean && (jdbcType == Types.BIT || "bit".equals(typeName))) {
+			statement.setObject(parameterIndex, (Boolean) value ? "1" : "0", Types.OTHER);
+			return;
+		}
+		if (value instanceof Timestamp && "timestamptz".equals(typeName)) {
+			statement.setObject(parameterIndex, ((Timestamp) value).toInstant().toString(), Types.OTHER);
+			return;
+		}
+		if (value instanceof Time && "timetz".equals(typeName)) {
+			statement.setObject(parameterIndex, value.toString(), Types.OTHER);
+			return;
+		}
+		if (value instanceof byte[]) {
+			statement.setBytes(parameterIndex, (byte[]) value);
+			return;
+		}
+		if (value instanceof Blob) {
+			statement.setBlob(parameterIndex, (Blob) value);
+			return;
+		}
+		if (value instanceof Clob) {
+			statement.setClob(parameterIndex, (Clob) value);
+			return;
+		}
+		if (value instanceof java.sql.Array) {
+			setKingbaseArrayArgument(statement, parameterIndex, (java.sql.Array) value);
+			return;
+		}
+		if (value instanceof Map || value instanceof Collection || value.getClass().isArray()) {
+			String json = JSON.toJSONString(value);
+			if (isJSONTypeName(typeName) || jdbcType == Types.OTHER) {
+				statement.setObject(parameterIndex, json, Types.OTHER);
+			} else if (jdbcType == Types.CLOB || jdbcType == Types.NCLOB) {
+				statement.setString(parameterIndex, json);
+			} else {
+				statement.setString(parameterIndex, json);
+			}
+			return;
+		}
+		if (value instanceof java.util.Date && !(value instanceof java.sql.Date)
+				&& !(value instanceof Time) && !(value instanceof Timestamp)) {
+			statement.setTimestamp(parameterIndex, new Timestamp(((java.util.Date) value).getTime()));
+			return;
+		}
+		if (value instanceof UUID) {
+			String json = JSON.toJSONString(value);
+			if (jdbcType == Types.OTHER || isJSONTypeName(typeName)) {
+				statement.setObject(parameterIndex, json, Types.OTHER);
+			} else {
+				statement.setString(parameterIndex, json);
+			}
+			return;
+		}
+		statement.setObject(parameterIndex, value);
+	}
+
+	protected void setKingbaseSQLServerArgument(@NotNull PreparedStatement statement, int parameterIndex, Object value) throws SQLException {
+		int jdbcType = Types.OTHER;
+		String typeName = "";
+		try {
+			ParameterMetaData metadata = statement.getParameterMetaData();
+			if (metadata != null) {
+				jdbcType = metadata.getParameterType(parameterIndex);
+				typeName = normalizeJdbcTypeName(metadata.getParameterTypeName(parameterIndex));
+			}
+		} catch (SQLException ignored) {
+			// Kingbase JDBC may defer parameter metadata until execution.
+		}
+
+		// Kingbase SQL Server bigint is distinct from the driver's int8.
+		if (jdbcType == Types.BIGINT && "bigint".equals(typeName)
+				&& (value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte)) {
+			statement.setObject(parameterIndex, value.toString(), Types.OTHER);
+			return;
+		}
+		if (value == null) {
+			if (jdbcType == Types.NULL || jdbcType == 0 || jdbcType == Types.OTHER && typeName.isEmpty()) {
+				statement.setObject(parameterIndex, null);
+			} else {
+				statement.setNull(parameterIndex, jdbcType == Types.BIT || jdbcType == Types.NCHAR ? Types.OTHER : jdbcType);
+			}
+			return;
+		}
+		if (value instanceof Boolean && (jdbcType == Types.BIT || "bit".equals(typeName))) {
+			statement.setObject(parameterIndex, (Boolean) value ? "1" : "0", Types.OTHER);
+			return;
+		}
+		if (value instanceof Timestamp && "timestamptz".equals(typeName)) {
+			statement.setObject(parameterIndex, ((Timestamp) value).toInstant().toString(), Types.OTHER);
+			return;
+		}
+		if (value instanceof Time && "timetz".equals(typeName)) {
+			statement.setObject(parameterIndex, value.toString(), Types.OTHER);
+			return;
+		}
+		if (value instanceof byte[]) {
+			statement.setBytes(parameterIndex, (byte[]) value);
+			return;
+		}
+		if (value instanceof Blob) {
+			statement.setBlob(parameterIndex, (Blob) value);
+			return;
+		}
+		if (value instanceof Clob) {
+			statement.setClob(parameterIndex, (Clob) value);
+			return;
+		}
+		if (value instanceof SQLXML) {
+			statement.setSQLXML(parameterIndex, (SQLXML) value);
+			return;
+		}
+		if (value instanceof java.sql.Array) {
+			setKingbaseArrayArgument(statement, parameterIndex, (java.sql.Array) value);
+			return;
+		}
+		if (value instanceof Map || value instanceof Collection || value.getClass().isArray()) {
+			String serialized = JSON.toJSONString(value);
+			if (isJSONTypeName(typeName) || jdbcType == Types.OTHER) {
+				statement.setObject(parameterIndex, serialized, Types.OTHER);
+			} else if (jdbcType == Types.NCHAR || jdbcType == Types.NVARCHAR || jdbcType == Types.LONGNVARCHAR) {
+				statement.setNString(parameterIndex, serialized);
+			} else {
+				statement.setString(parameterIndex, serialized);
+			}
+			return;
+		}
+		if (value instanceof java.util.Date && !(value instanceof java.sql.Date)
+				&& !(value instanceof Time) && !(value instanceof Timestamp)) {
+			statement.setTimestamp(parameterIndex, new Timestamp(((java.util.Date) value).getTime()));
+			return;
+		}
+		if (value instanceof UUID) {
+			statement.setObject(parameterIndex, value);
+			return;
+		}
+		statement.setObject(parameterIndex, value);
+	}
+
+	protected Map<String, Connection> connectionMap = new HashMap<>();
+	public Map<String, Connection> getConnectionMap() {
+		if (connectionMap == null) {
+			connectionMap = new HashMap<>();
+		}
+		return connectionMap;
+	}
+
+	protected Connection connection;
+	@NotNull
+	public Connection getConnection(String key) throws Exception {
+		return getConnectionMap().get(key);
+	}
+	public Connection putConnection(String key, Connection connection) throws Exception {
+		return getConnectionMap().put(key, connection);
+	}
+
+	@NotNull
+	@Override
+	public Connection getConnection(@NotNull SQLConfig<T, M, L> config) throws Exception {
+		String connectionKey = getConnectionKey(config);
+		connection = getConnection(connectionKey);
+		if (connection == null || connection.isClosed()) {
+			Log.i(TAG, "select  connection " + (connection == null ? " = null" : ("isClosed = " + connection.isClosed())));
+			// PostgreSQL 不允许 cross-database
+			connection = DriverManager.getConnection(config.gainDBUri(), config.gainDBAccount(), config.gainDBPassword());
+			putConnection(connectionKey, connection);
+		}
+
+		// TDengine 驱动内部事务处理方法都是空实现，手动 commit 无效
+		int ti = config.isTDengine() ? Connection.TRANSACTION_NONE : getTransactionIsolation();
+		if (ti != Connection.TRANSACTION_NONE) { //java.sql.SQLException: Transaction isolation level NONE not supported by MySQL
+			begin(ti);
+		}
+
+		return connection;
+	}
+
+	public String getConnectionKey(@NotNull SQLConfig<T, M, L> config) {
+		return getConnectionKey(config.getDatabase(), config.getDatasource(), config.getNamespace(), config.getCatalog());
+	}
+	public String getConnectionKey(String database, String datasource, String namespace, String catalog) {
+		return database + "-" + datasource + "-" + namespace + "-" + catalog;
+	}
+
+	//事务处理 <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<
+	private int transactionIsolation;
+	@Override
+	public int getTransactionIsolation() {
+		return transactionIsolation;
+	}
+	@Override
+	public void setTransactionIsolation(int transactionIsolation) {
+		this.transactionIsolation = transactionIsolation;
+	}
+
+	protected Map<Connection, Integer> isolationMap = new LinkedHashMap<>();
+	@Override
+	public void begin(int transactionIsolation) throws SQLException {
+		Log.d("\n\n" + TAG, "<<<<<<<<<<<<<< TRANSACTION begin transactionIsolation = " + transactionIsolation + " >>>>>>>>>>>>>>>>>>>>>>> \n\n");
+		// 不做判断，如果掩盖了问题，调用层都不知道为啥事务没有提交成功
+		//		if (connection == null || connection.isClosed()) {
+		//			return;
+		//		}
+
+		// 将所有连接设置隔离级别，且禁止自动提交，需要以下代码来 commit/rollback
+		Collection<Connection> connections = connectionMap == null ? null : connectionMap.values();
+		if (connections != null) {
+			for (Connection connection : connections) {
+				try {
+					Integer isolation = isolationMap.get(connection);
+					if (isolation == null || isolation != transactionIsolation) { // 只设置一次 Isolation 等级 PG 及 MySQL 某些版本重复设置事务等级会报错
+						isolationMap.put(connection, transactionIsolation);
+
+						connection.setTransactionIsolation(transactionIsolation); // 这句导致 TDengine 驱动报错
+						if (isolation == null) {
+							connection.setAutoCommit(false); // java.sql.SQLException: Can''t call commit when autocommit=true
+						}
+					}
+				} catch (SQLException e) {
+					Log.e(TAG, "setAutoCommit failed in rollback", e);
+				}
+			}
+		}
+	}
+
+	@Override
+	public void rollback() throws SQLException {
+		Log.d("\n\n" + TAG, "<<<<<<<<<<<<<< TRANSACTION rollback >>>>>>>>>>>>>>>>>>>>>>> \n\n");
+		//权限校验不通过，connection 也不会生成，还是得判断  //不做判断，如果掩盖了问题，调用层都不知道为啥事务没有提交成功
+		//		if (connection == null) { // || connection.isClosed()) {
+		//			return;
+		//		}
+
+		// 将所有连接进行回滚
+		Collection<Connection> connections = connectionMap == null ? null : connectionMap.values();
+		if (connections != null) {
+			for (Connection connection : connections) {
+				try {
+					if (connection != null && connection.isClosed() == false) {
+						connection.rollback();
+						connection.setAutoCommit(true);
+
+						isolationMap.remove(connection);
+					}
+				} catch (SQLException e) {
+					Log.e(TAG, "rollback failed", e);
+				}
+			}
+		}
+	}
+
+	@Override
+	public void rollback(Savepoint savepoint) throws SQLException {
+		Log.d("\n\n" + TAG, "<<<<<<<<<<<<<< TRANSACTION rollback savepoint " + (savepoint == null ? "" : "!") + "= null >>>>>>>>>>>>>>>>>>>>>>> \n\n");
+		if (savepoint == null) {
+			rollback();
+			return;
+		}
+
+		//权限校验不通过，connection 也不会生成，还是得判断  //不做判断，如果掩盖了问题，调用层都不知道为啥事务没有提交成功
+		//		if (connection == null) { // || connection.isClosed()) {
+		//			return;
+		//		}
+
+		// 将所有连接进行回滚
+		Collection<Connection> connections = connectionMap == null ? null : connectionMap.values();
+		if (connections != null) {
+			for (Connection connection : connections) {
+				try {
+					if (connection != null && connection.isClosed() == false) {
+						connection.rollback(savepoint);
+						connection.setAutoCommit(true);
+
+						isolationMap.remove(connection);
+					}
+				} catch (SQLException e) {
+					Log.e(TAG, "rollback with savepoint failed", e);
+				}
+			}
+		}
+	}
+
+	@Override
+	public void commit() throws SQLException {
+		Log.d("\n\n" + TAG, "<<<<<<<<<<<<<< TRANSACTION commit >>>>>>>>>>>>>>>>>>>>>>> \n\n");
+		//权限校验不通过，connection 也不会生成，还是得判断  //不做判断，如果掩盖了问题，调用层都不知道为啥事务没有提交成功
+		//		if (connection == null) { // || connection.isClosed()) {
+		//			return;
+		//		}
+
+		// 将所有连接进行提交
+		Collection<Connection> connections = connectionMap == null ? null : connectionMap.values();
+		if (connections != null) {
+			for (Connection connection : connections) {
+				try {
+					if (connection != null && connection.isClosed() == false) {
+						connection.commit();
+
+						isolationMap.remove(connection);
+					}
+				} catch (SQLException e) {
+					Log.e(TAG, "commit failed", e);
+				}
+			}
+		}
+	}
+
+	//事务处理 >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+
+	/**关闭连接，释放资源
+	 */
+	@Override
+	public void close() {
+		cacheMap.clear();
+		cacheMap = null;
+
+		generatedSQLCount = 0;
+		cachedSQLCount = 0;
+		executedSQLCount = 0;
+
+		if (connectionMap == null || connectionMap.isEmpty()) {
+			return;
+		}
+
+		Collection<Connection> connections = connectionMap.values();
+		if (connections != null) {
+			for (Connection connection : connections) {
+				try {
+					if (connection != null && connection.isClosed() == false) {
+						connection.close();
+					}
+				} catch (SQLException e) {
+					Log.e(TAG, "close connection failed", e);
+				}
+			}
+		}
+
+		connectionMap.clear();
+		connectionMap = null;
+	}
+
+	@Override
+	public ResultSet executeQuery(@NotNull SQLConfig<T, M, L> config, String sql) throws Exception {
+		try (KingbaseMySQLCapabilities.Scope scope = kingbaseMySQLExecutionScope()) {
+			return executeQueryWithSession(config, sql);
+		}
+	}
+
+	private ResultSet executeQueryWithSession(SQLConfig<T, M, L> config, String sql) throws Exception {
+		if (config.isPrepared() == false || config.isTDengine() // TDengine JDBC 不支持 PreparedStatement
+				|| (config.isExplain() && (config.isPresto() || config.isTrino()))) { // Presto JDBC 0.277 在 EXPLAIN 模式下预编译值不会替代 ? 占位导致报错
+
+			Connection conn = getConnection(config);
+			Statement stt = conn.createStatement();
+			// Statement stt = config.isTDengine()
+			//        ? conn.createStatement() // fix Presto: ResultSet: Exception: set type is TYPE_FORWARD_ONLY, Result set concurrency must be CONCUR_READ_ONLY
+			//        : conn.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY, ResultSet.HOLD_CURSORS_OVER_COMMIT);
+
+			return executeQuery(stt, StringUtil.isEmpty(sql) ? config.gainSQL(false) : sql);
+		}
+
+		// Presto JDBC 0.277 在 EXPLAIN 模式下预编译值不会替代 ? 占位导致报错
+		/** FIXME 表对象哪前置执行存储过程，
+		 * "@explain": true 时 报错 Cannot invoke "String.toUpperCase()" because "keyName" is null
+		 * "@explain": false 时返回 "TABLE_CAT": "sys", "TABLE_NAME": "Comment" 这种 EXPLAIN 的字段
+		 * {
+		 *     "User": {
+		 *         "id": 82001,
+		 *         "@explain": true, // SQLError.createSQLException(SQLError.java:121): Cannot invoke "String.toUpperCase()" because "keyName" is null
+		 *         "@key-()": "getCommentByUserId(id,3,0)"
+		 *     }
+		 * }
+		 */
+
+		PreparedStatement stt = getStatement(config, sql);
+		ResultSet rs = stt.executeQuery();  //PreparedStatement 不用传 SQL
+		//		if (config.isExplain() && (config.isSQLServer() || config.isOracle())) {
+		// FIXME 返回的是 boolean 值			rs = stt.getMoreResults(Statement.CLOSE_CURRENT_RESULT);
+		//		}
+
+		return rs;
+	}
+
+
+	@Override
+	public int executeUpdate(@NotNull SQLConfig<T, M, L> config, String sql) throws Exception {
+		boolean isPost = config.getId() == null && config.getMethod() == RequestMethod.POST;
+		int count;
+		Statement stt;
+		if (config.isTDengine()) {
+			Connection conn = getConnection(config);
+			stt = conn.createStatement();
+			// stt = config.isTDengine()
+			//        ? conn.createStatement() // fix Presto: ResultSet: Exception: set type is TYPE_FORWARD_ONLY, Result set concurrency must be CONCUR_READ_ONLY
+			//        : conn.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY, ResultSet.HOLD_CURSORS_OVER_COMMIT);
+
+			count = stt.executeUpdate(StringUtil.isEmpty(sql) ? config.gainSQL(false) : sql);
+		} else {
+			stt = getStatement(config);
+			PreparedStatement preparedStatement = (PreparedStatement) stt;
+			if (isPost && config.isKingBaseSQLServer()) {
+				// Kingbase SQL Server mode returns IDENTITY as a regular result set named
+				// GENERATED_KEYS. Its executeUpdate() returns -1 and getGeneratedKeys()
+				// raises SQLState 02000 with the V009R001C010 driver.
+				boolean hasResultSet = preparedStatement.execute();
+				count = preparedStatement.getUpdateCount();
+				if (hasResultSet) {
+					try (ResultSet rs = preparedStatement.getResultSet()) {
+						if (rs != null && rs.next()) {
+							config.setId(rs.getLong(1));
+							count = 1;
+						}
+					}
+				}
+			} else {
+				count = preparedStatement.executeUpdate();  // PreparedStatement 不用传 SQL
+			}
+		}
+
+		if (count <= 0 && config.isHive()) {
+			count = 1;
+		}
+
+		if (isPost) {  // 自增id
+			try (ResultSet rs = stt.getGeneratedKeys()) {
+				if (rs != null && rs.next()) {
+					config.setId(rs.getLong(1));
+				}
+			}
+		}
+
+		return count;
+	}
+	
+}
