@@ -54,8 +54,15 @@ public class KingbaseMySQLUpgradeLiveTest {
 		if(cast!=null)c.setCast(Collections.singletonMap("v",cast));
 		return executor(connection).executeUpdate(c,null);
 	}
-	private Object read(Connection connection,String table,int id) throws Exception {
-		AbstractSQLConfig<Long,Map<String,Object>,List<Object>> c=config(table,RequestMethod.GET);
+	private Object read(Connection connection, String table, int id) throws Exception {
+		return read(connection, table, id, false);
+	}
+
+	private Object read(Connection connection, String table, int id, boolean parseJson) throws Exception {
+		AbstractSQLConfig<Long, Map<String, Object>, List<Object>> c = config(table, RequestMethod.GET);
+		if (parseJson) {
+			c.setJson(Collections.singletonList("v"));
+		}
 		c.setColumn(Collections.singletonList("v"));c.putWhere("id",id,false);
 		AbstractSQLExecutor<Long,Map<String,Object>,List<Object>> e=executor(connection);
 		try(ResultSet r=e.executeQuery(c,null)) {
@@ -162,18 +169,37 @@ public class KingbaseMySQLUpgradeLiveTest {
 		}
 	}
 
-	@Test public void jsonJsonbAndXmlPhysicalColumnsUseTypedOrmBindings() throws Exception {
-		try(Connection c=connect()) {
+	@Test
+	public void jsonJsonbAndXmlPhysicalColumnsUseTypedOrmBindings() throws Exception {
+		try (Connection c = connect()) {
 			try {
-				for(String type:Arrays.asList("JSON","JSONB","XML")) {
-					String table="kb_upgrade_"+type.toLowerCase(Locale.ROOT);sql(c,"CREATE TEMPORARY TABLE "+table+"(id INT PRIMARY KEY,v "+type+")");
-					String value=type.equals("XML")?"<root>中文</root>":"{\"a\":[1,false,null],\"n\":9007199254740993}";
-					assertEquals(1,insert(c,table,1,value,type));Object result=read(c,table,1);
-					if(type.equals("XML"))assertEquals(value,result);
-					else {assertTrue(type+" result="+result+" java="+(result==null?null:result.getClass()),result instanceof Map);assertEquals("9007199254740993",((Map<?,?>)result).get("n").toString());assertEquals(Arrays.asList(1,false,null),((Map<?,?>)result).get("a"));}
-					assertEquals(1,insert(c,table,2,null,type));assertNull(read(c,table,2));passed(type+" physical column cast/bind/read/null");
+				for (String type : Arrays.asList("JSON", "JSONB", "XML")) {
+					String table = "kb_upgrade_" + type.toLowerCase(Locale.ROOT);
+					sql(c, "CREATE TEMPORARY TABLE " + table + "(id INT PRIMARY KEY,v " + type + ")");
+					boolean xml = "XML".equals(type);
+					String value = xml ? "<root>中文</root>" : "{\"a\":[1,false,null],\"n\":9007199254740993}";
+					assertEquals(1, insert(c, table, 1, value, type));
+
+					// 金仓 MySQL 驱动将 JSON 报告为 mysql_json，需显式指定 @json。JSONB 仍按元数据解析。
+					boolean parseJson = "JSON".equals(type);
+					Object result = read(c, table, 1, parseJson);
+					if (xml) {
+						assertEquals(value, result);
+					}
+					else {
+						assertTrue(type + " result=" + result, result instanceof Map);
+						Map<?, ?> document = (Map<?, ?>) result;
+						assertEquals("9007199254740993", String.valueOf(document.get("n")));
+						assertEquals(Arrays.asList(1, false, null), document.get("a"));
+					}
+
+					assertEquals(1, insert(c, table, 2, null, type));
+					assertNull(read(c, table, 2, parseJson));
+					passed(type + " physical column cast/bind/read/null");
 				}
-			}finally{c.rollback();}
+			} finally {
+				c.rollback();
+			}
 		}
 	}
 
