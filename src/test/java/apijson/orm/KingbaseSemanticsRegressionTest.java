@@ -169,12 +169,21 @@ public class KingbaseSemanticsRegressionTest {
 
 	@Test
 	public void regexAdaptationKeepsNativeSqlServerUnchanged() {
-		AbstractSQLConfig<Long, Map<String, Object>, List<Object>> c = config("SQLSERVER");
-		c.setPrepared(true);
-		assertEquals("\"name\" REGEXP BINARY ?", c.gainRegExpString("name", "name", "A.*", false));
-		assertEquals("\"name\" REGEXP ?", c.gainRegExpString("name", "name", "A.*", true));
-		assertEquals(Arrays.asList("A.*", "A.*"), c.getPreparedValueList());
-		c = config("KINGBASE_SQLSERVER");
+		AbstractSQLConfig<Long, Map<String, Object>, List<Object>> nativeSqlServer = config("SQLSERVER");
+		nativeSqlServer.setPrepared(true);
+		assertThrows(
+				UnsupportedOperationException.class,
+				() -> nativeSqlServer.gainRegExpString("name", "name", "A.*", false));
+		assertThrows(
+				UnsupportedOperationException.class,
+				() -> nativeSqlServer.gainRegExpString("name", "name", "A.*", true));
+		assertTrue(nativeSqlServer.getPreparedValueList().isEmpty());
+		NativeDatabaseBaselineTest.Config sqlServer2025 =
+				new NativeDatabaseBaselineTest.Config("SQLSERVER", "2025");
+		assertEquals("regexp_like(\"name\", ?, 'c')", sqlServer2025.gainRegExpString("name", "name", "A.*", false));
+		assertEquals("regexp_like(\"name\", ?, 'i')", sqlServer2025.gainRegExpString("name", "name", "A.*", true));
+		assertEquals(Arrays.asList("A.*", "A.*"), sqlServer2025.getPreparedValueList());
+		AbstractSQLConfig<Long, Map<String, Object>, List<Object>> c = config("KINGBASE_SQLSERVER");
 		c.setPrepared(true);
 		assertEquals(
 				"(CASE WHEN \"name\" IS NOT NULL THEN pg_catalog.regexp_match(\"name\", ?, 'c') IS NOT NULL END)",

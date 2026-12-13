@@ -514,8 +514,12 @@ public class KingbaseCompatibilityTest {
 	public void generatesModeSpecificRegularExpressions() {
 		String mysql =
 				config(SQLConfig.DATABASE_MYSQL).gainRegExpString("name", "name", "A.*", true);
-		String nativeSQLServer =
-				config(SQLConfig.DATABASE_SQLSERVER).gainRegExpString("name", "name", "A.*", true);
+		assertThrows(
+				UnsupportedOperationException.class,
+				() -> config(SQLConfig.DATABASE_SQLSERVER).gainRegExpString("name", "name", "A.*", true));
+		String nativeSQLServer2025 =
+				new NativeDatabaseBaselineTest.Config(SQLConfig.DATABASE_SQLSERVER, "2025")
+						.gainRegExpString("name", "name", "A.*", true);
 		String kingbaseMySQL =
 				config(SQLConfig.DATABASE_KINGBASE_MYSQL)
 						.gainRegExpString("name", "name", "A.*", true);
@@ -523,8 +527,7 @@ public class KingbaseCompatibilityTest {
 		String sqlServer = config(SQLConfig.DATABASE_KINGBASE_SQLSERVER).gainRegExpString("name", "name", "A.*", true);
 
 		assertFalse(mysql.startsWith("(CASE WHEN"));
-		assertTrue(nativeSQLServer, nativeSQLServer.startsWith("\"name\" REGEXP "));
-		assertFalse(nativeSQLServer, nativeSQLServer.contains("REGEXP_LIKE"));
+		assertEquals("regexp_like(\"name\", ?, 'i')", nativeSQLServer2025);
 		assertTrue(
 				kingbaseMySQL.startsWith("(CASE WHEN `name` IS NULL THEN NULL ELSE regexp_like("));
 		assertTrue(kingbaseMySQL.endsWith(" END)"));

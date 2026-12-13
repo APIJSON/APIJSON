@@ -5453,6 +5453,13 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 			// condition does not turn a NULL source value into a positive match.
 			return "(CASE WHEN " + target + " IS NULL THEN NULL ELSE " + regexp + " END)";
 		}
+		if (isSQLServer()) {
+			if (! supportsSQLServerRegExp()) {
+				throw new UnsupportedOperationException(buildSQLServerRegExpUnsupportedMessage(
+						StringUtil.isEmpty(key, true) ? column : key));
+			}
+			return "regexp_like(" + gainKey(column) + ", " + gainValue(key, column, value) + (ignoreCase ? ", 'i'" : ", 'c'") + ")";
+		}
 		if (isOracle() || isDameng() || isKingBase() || (isMySQL() && gainDBVersionNums()[0] >= 8)) {
 			return "regexp_like(" + gainKey(column) + ", " + gainValue(key, column, value) + (ignoreCase ? ", 'i'" : ", 'c'") + ")";
 		}
@@ -5472,6 +5479,29 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 					+ " REGEXP " + (ignoreCase ? "lower(" : "") + gainValue(key, column, value) + (ignoreCase ? ")" : "");
 		}
 		return gainKey(column) + " REGEXP " + (ignoreCase ? "" : "BINARY ") + gainValue(key, column, value);
+	}
+
+	/**SQL Server introduced native REGEXP_LIKE in SQL Server 2025 (version 17.0+, compatibility level 170).
+	 * Supports release years (>= 2025), internal major versions (17..99), and compatibility levels (170..999).
+	 * @return whether the configured SQL Server version supports REGEXP_LIKE
+	 */
+	protected boolean supportsSQLServerRegExp() {
+		int[] versionNums;
+		try {
+			versionNums = gainDBVersionNums();
+		} catch (NumberFormatException e) {
+			return false;
+		}
+		int major = versionNums == null || versionNums.length <= 0 ? 0 : versionNums[0];
+		return (major >= 17 && major < 100) || (major >= 170 && major < 1000) || major >= 2025;
+	}
+
+	private String buildSQLServerRegExpUnsupportedMessage(String key) {
+		String dbVersion = StringUtil.noBlank(gainDBVersion());
+		String versionInfo = dbVersion.isEmpty() ? "" : " (" + dbVersion + ")";
+		return "SQL Server" + versionInfo + " does not support regular expression matching (" + key
+				+ "); REGEXP_LIKE requires SQL Server 2025 (version 17.0+, compatibility level 170). "
+				+ "Use key$ (LIKE) on older SQL Server versions.";
 	}
 
 
@@ -6959,6 +6989,13 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 									+ " IS NULL THEN NULL ELSE regexp_like(" + lk + ", " + rk
 									+ (ignoreCase ? ", 'i'" : ", 'c'") + ") END)";
 							sql += (first ? ON : AND) + (isNot ? "NOT " : "") + predicate;
+						}
+						else if (isSQLServer()) {
+							if (! supportsSQLServerRegExp()) {
+								String expr = StringUtil.isEmpty(on.getOriginKey(), true) ? on.getKey() + rt : on.getOriginKey();
+								throw new UnsupportedOperationException(buildSQLServerRegExpUnsupportedMessage(expr));
+							}
+							sql += (first ? ON : AND) + (isNot ? "NOT " : "") + "regexp_like(" + lk + ", " + rk + (ignoreCase ? ", 'i'" : ", 'c'") + ")";
 						}
 						else if (isOracle() || isDameng() || isKingBase() || isKingBaseOracle()) {
 							sql += (first ? ON : AND) + "regexp_like(" +  lk + ", " + rk + (ignoreCase ? ", 'i'" : ", 'c'") + ")";
