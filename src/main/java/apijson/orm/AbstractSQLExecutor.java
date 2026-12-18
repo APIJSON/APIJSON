@@ -1419,18 +1419,14 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 		} else if (value instanceof Clob) {
 			castToJson = true;
 			StringBuffer sb = new StringBuffer();
-			BufferedReader br = new BufferedReader(((Clob) value).getCharacterStream());
-			String line = br.readLine();
-			while (line != null) {
-				sb.append(line);
-				line = br.readLine();
+			try (BufferedReader br = new BufferedReader(((Clob) value).getCharacterStream())) {
+				String line = br.readLine();
+				while (line != null) {
+					sb.append(line);
+					line = br.readLine();
+				}
 			}
 			value = sb.toString();
-			try {
-				br.close();
-			} catch (Exception e) {
-				Log.e(TAG, "close BufferedReader failed", e);
-			}
 		}
 
 		if (castToJson == false) {
