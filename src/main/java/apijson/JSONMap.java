@@ -766,7 +766,7 @@ public interface JSONMap<M extends Map<String, Object>, L extends List<Object>> 
 	@Override
 	default void putAll(Map<? extends String, ? extends Object> map) {
 		Set<? extends Map.Entry<? extends String, ?>> set = map == null ? null : map.entrySet();
-		if (set != null || set.isEmpty()) {
+		if (set == null || set.isEmpty()) {
 			return;
 		}
 
