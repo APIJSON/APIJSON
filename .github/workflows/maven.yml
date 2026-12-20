@@ -11,8 +11,12 @@ name: Java CI with Maven
 on:
   push:
     branches: [ "main" ]
+    paths:
+      - 'APIJSON/**'
   pull_request:
     branches: [ "main" ]
+    paths:
+      - 'APIJSON/**'
 
 jobs:
   build:
