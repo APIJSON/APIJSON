@@ -888,8 +888,8 @@ public class StringUtil {
 			//			if (correctPrice.startsWith(".")) {
 			//				correctPrice = 0 + correctPrice;
 			//			}
-			if (correctPrice.endsWith(".")) {
-				correctPrice = correctPrice.replaceAll(".", "");
+			while (correctPrice.endsWith(".")) {
+				correctPrice = correctPrice.substring(0, correctPrice.length() - 1);
 			}
 		}
 
@@ -940,7 +940,7 @@ public class StringUtil {
 	}
 
 	public static String join(String[] arr) {
-		return join(arr);
+		return join(arr, null);
 	}
 	/** 数组以指定分隔s拼接
 	 * @param arr
