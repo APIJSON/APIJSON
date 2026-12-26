@@ -60,6 +60,68 @@ public class KingbaseJdbcFailureTest {
         }
     }
 
+    @Test public void oracleReturnsDatabaseKeyAfterRemovingFrameworkId() throws Exception {
+        assertOracleInsertId("app_data", "order_item", "id", 42L);
+    }
+
+    @Test public void oracleKeepsFrameworkIdForUnrelatedIdentityColumns() throws Exception {
+        // JDBC getColumns treats '_' as a one-character wildcard in schema and table patterns.
+        assertOracleInsertId("app_data", "order1item", "id", 123L);
+        assertOracleInsertId("app1data", "order_item", "id", 123L);
+        assertOracleInsertId("app_data", "order_item", "ID", 123L);
+    }
+
+    private void assertOracleInsertId(String schema, String table, String column, long expectedId) throws Exception {
+        AbstractSQLConfig<Long, Map<String, Object>, List<Object>> insert =
+                KingbaseSemanticsRegressionTest.config(SQLConfig.DATABASE_KINGBASE_ORACLE);
+        insert.setSchema("app_data").setTable("order_item").setMethod(RequestMethod.POST).setPrepared(false);
+        insert.setId(123L).setIdGeneratedByAPIJSON(true);
+        insert.setColumn(Arrays.asList("id", "name")).setValues(Collections.singletonList(Arrays.asList(123L, "part")));
+
+        AtomicBoolean first = new AtomicBoolean(true);
+        ResultSet columns = proxy(ResultSet.class, (p, m, a) -> {
+            if ("next".equals(m.getName())) return first.getAndSet(false);
+            if ("getString".equals(m.getName())) {
+                switch ((String) a[0]) {
+                    case "TABLE_SCHEM": return schema;
+                    case "TABLE_NAME": return table;
+                    case "COLUMN_NAME": return column;
+                    case "IS_AUTOINCREMENT": return "YES";
+                }
+            }
+            return null;
+        });
+        DatabaseMetaData metadata = proxy(DatabaseMetaData.class, (p, m, a) -> columns);
+        // If no matching identity was found, the zero-row probe sees an ordinary column.
+        ResultSetMetaData plainColumn = proxy(ResultSetMetaData.class, (p, m, a) -> false);
+        ResultSet probeResult = proxy(ResultSet.class, (p, m, a) -> "getMetaData".equals(m.getName()) ? plainColumn : null);
+        PreparedStatement probe = proxy(PreparedStatement.class, (p, m, a) -> "executeQuery".equals(m.getName()) ? probeResult : null);
+        ResultSet keys = proxy(ResultSet.class, (p, m, a) -> {
+            if ("next".equals(m.getName())) return true;
+            if ("getLong".equals(m.getName())) return 42L;
+            return null;
+        });
+        PreparedStatement write = proxy(PreparedStatement.class, (p, m, a) -> {
+            if ("executeUpdate".equals(m.getName())) return 1;
+            if ("getGeneratedKeys".equals(m.getName())) return keys;
+            return null;
+        });
+        Connection testConnection = proxy(Connection.class, (p, m, a) -> {
+            if ("getMetaData".equals(m.getName())) return metadata;
+            if ("prepareStatement".equals(m.getName())) return a[0].toString().startsWith("SELECT") ? probe : write;
+            throw new AssertionError(m.getName());
+        });
+        AbstractSQLExecutor<Long, Map<String, Object>, List<Object>> executor =
+                new AbstractSQLExecutor<Long, Map<String, Object>, List<Object>>() {
+                    @Override public Connection getConnection(SQLConfig<Long, Map<String, Object>, List<Object>> config) {
+                        return testConnection;
+                    }
+                };
+        assertEquals(1, executor.executeUpdate(insert, null));
+        assertEquals(schema + "." + table + "." + column, Long.valueOf(expectedId), insert.getId());
+        assertEquals(expectedId == 123L, insert.getColumn().contains("id"));
+    }
+
     @Test public void generatedKeyFailureDoesNotReplayTheInsert() throws Exception {
         for (String mode : Arrays.asList("KINGBASE_MYSQL","KINGBASE_ORACLE")) {
             AtomicInteger writes = new AtomicInteger();
