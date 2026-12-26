@@ -208,4 +208,75 @@ public class JoinColumnOwnershipTest {
 		assertTrue(((Map) v.get("User")).isEmpty());
 		assertEquals(162L, ((Map) v.get("Comment")).get("id"));
 	}
+
+	static Join<Long, Map<String, Object>, List<Object>> aliasJoin(
+			String table, String alias, String... cols) {
+		Join<Long, Map<String, Object>, List<Object>> j = join("MYSQL", table, cols);
+		j.setAlias(alias);
+		j.getJoinConfig().setAlias(alias);
+		j.getCacheConfig().setAlias(alias);
+		return j;
+	}
+
+	/** issue #378: JDBC returns the real table name Score for both aliases */
+	@Test
+	public void sameTableJoinedTwiceKeepsColumnsInTheirOwnAlias() throws Exception {
+		Config c = new Config("MYSQL", "Student", "id");
+		c.setJoinList(Arrays.asList(
+				aliasJoin("Score", "t2", "sid:t2_sid", "grade:t2_grade"),
+				aliasJoin("Score", "t3", "sid:t3_sid", "grade:t3_grade")));
+		Map<String, Object> r =
+				run(
+						c,
+						new String[] {"id", "t2_sid", "t2_grade", "t3_sid", "t3_grade"},
+						new String[] {"Student", "Score", "Score", "Score", "Score"},
+						new Object[][] {{1L, 1L, 80, 1L, 90}, {2L, 2L, 70, 2L, 60}});
+		List rows = (List) r.get(AbstractSQLExecutor.KEY_RAW_LIST);
+		for (int i = 0; i < 2; i++) {
+			Map v = (Map) ((Map) rows.get(i)).get(AbstractSQLExecutor.KEY_VICE_ITEM);
+			Map t2 = (Map) v.get("Score:t2"), t3 = (Map) v.get("Score:t3");
+			assertEquals(new HashSet<>(Arrays.asList("t2_sid", "t2_grade")), t2.keySet());
+			assertEquals(new HashSet<>(Arrays.asList("t3_sid", "t3_grade")), t3.keySet());
+			assertEquals(i == 0 ? 80 : 70, t2.get("t2_grade"));
+			assertEquals(i == 0 ? 90 : 60, t3.get("t3_grade"));
+		}
+	}
+
+	/** issue #781: the row of the second alias must not be returned as the first one */
+	@Test
+	public void emptyFirstAliasDoesNotTakeRowOfSecondAlias() throws Exception {
+		Config c = new Config("MYSQL", "Moment", "id");
+		c.setJoinList(Arrays.asList(
+				aliasJoin("Comment", "a", "id", "userId"),
+				aliasJoin("Comment", "b", "id", "userId")));
+		Map<String, Object> r =
+				run(
+						c,
+						new String[] {"id", "id", "userId", "id", "userId"},
+						new String[] {"Moment", "Comment", "Comment", "Comment", "Comment"},
+						new Object[][] {{470L, null, null, 4L, 38710L}});
+		Map v = (Map) r.get(AbstractSQLExecutor.KEY_VICE_ITEM);
+		assertNull(((Map) v.get("Comment:a")).get("id"));
+		assertEquals(4L, ((Map) v.get("Comment:b")).get("id"));
+	}
+
+	@Test
+	public void selfJoinWithoutColumnSplitsWildcardsEqually() throws Exception {
+		// INNER JOIN returns the real table name, LEFT JOIN of a subquery returns its alias
+		for (String viceTable : Arrays.asList("Comment", "Comment__parent")) {
+			Config c = new Config("MYSQL", "Comment");
+			c.setJoinList(Arrays.asList(aliasJoin("Comment", "parent")));
+			Map<String, Object> r =
+					run(
+							c,
+							new String[] {"id", "toId", "id", "toId"},
+							new String[] {"Comment", "Comment", viceTable, viceTable},
+							new Object[][] {{47L, 4L, 4L, 0L}});
+			assertEquals(47L, r.get("id"));
+			assertEquals(4L, r.get("toId"));
+			Map parent = (Map) ((Map) r.get(AbstractSQLExecutor.KEY_VICE_ITEM)).get("Comment:parent");
+			assertEquals(4L, parent.get("id"));
+			assertEquals(0L, parent.get("toId"));
+		}
+	}
 }
