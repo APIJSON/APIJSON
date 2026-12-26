@@ -1916,8 +1916,8 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 			while (columns.next()) {
 				String columnName = columns.getString("COLUMN_NAME");
 				// getColumns 按模式匹配，表名或 Schema 中的下划线可能命中其他对象。
-				if (oracle && (!table.equals(columns.getString("TABLE_NAME"))
-						|| (StringUtil.isNotEmpty(schema, true) && !schema.equals(columns.getString("TABLE_SCHEM"))))) {
+				if (oracle && (! table.equals(columns.getString("TABLE_NAME"))
+						|| (StringUtil.isNotEmpty(schema, true) && ! schema.equals(columns.getString("TABLE_SCHEM")))) ) {
 					continue;
 				}
 				if ((oracle ? idKey.equals(columnName) : idKey.equalsIgnoreCase(columnName))
@@ -1928,11 +1928,9 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 			}
 		}
 
-		// Some Kingbase JDBC versions leave IS_AUTOINCREMENT blank in
-		// DatabaseMetaData but expose it correctly through result metadata.
+		// Some Kingbase JDBC versions leave IS_AUTOINCREMENT blank in DatabaseMetaData but expose it correctly through result metadata.
 		String q = config.getQuote();
-		String tablePath = (StringUtil.isEmpty(schema, true) ? "" : q + schema + q + ".")
-				+ q + table + q;
+		String tablePath = (StringUtil.isEmpty(schema, true) ? "" : q + schema + q + ".") + q + table + q;
 		String probeSql = "SELECT " + q + idKey + q + " FROM " + tablePath + " WHERE 1 = 0"; // FIXME 太耗时了，应该加缓存
 		try (PreparedStatement probe = conn.prepareStatement(probeSql); ResultSet rs = probe.executeQuery()) {
 			return rs.getMetaData().isAutoIncrement(1);
