@@ -118,7 +118,7 @@ public abstract class AbstractVerifier<T, M extends Map<String, Object>, L exten
 	// <PUT Comment, <1, { "method":"PUT", "tag":"Comment", "structure":{ "MUST":"id"... }... }>>
 	@NotNull
 	public static Map<String, SortedMap<Integer, Map<String, Object>>> REQUEST_MAP;
-	private static String VERIFY_LENGTH_RULE = "(?<first>[>=<]*)(?<second>[0-9]*)";
+	private static String VERIFY_LENGTH_RULE = "(?<first>[>=<!]*)(?<second>[0-9]*)";
 	private static Pattern VERIFY_LENGTH_PATTERN = Pattern.compile(VERIFY_LENGTH_RULE);
 
 	// 正则匹配的别名快捷方式，例如用 "PHONE" 代替 "^((13[0-9])|(15[^4,\\D])|(18[0-2,5-9])|(17[0-9]))\\d{8}$"
