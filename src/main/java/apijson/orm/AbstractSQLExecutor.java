@@ -1012,10 +1012,17 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 
 	}
 
-	/** Infer Kingbase SELECT boundaries without relying on first-row values or JDBC table names. */
+	/** Infer SELECT boundaries without relying on first-row values.
+	 * Used for Kingbase, and for any database when the same table is selected more than once,
+	 * because JDBC returns the real table name but not the alias, e.g. Comment:a and Comment:b are both Comment.
+	 */
 	protected Join[] resolveProjectionJoins(SQLConfig<T, M, L> config, ResultSetMetaData md) throws SQLException {
-		if (config.isExplain() || RequestMethod.isHeadMethod(config.getMethod(), true)
-				|| ! (config.isKingBaseOracle() || config.isKingBaseMySQL() || config.isKingBaseSQLServer())) {
+		if (config.isExplain() || RequestMethod.isHeadMethod(config.getMethod(), true)) {
+			return null;
+		}
+
+		boolean isKingBase = config.isKingBaseOracle() || config.isKingBaseMySQL() || config.isKingBaseSQLServer();
+		if (isKingBase == false && isSameTableJoined(config) == false) {
 			return null;
 		}
 
@@ -1049,6 +1056,10 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 		}
 
 		int length = md.getColumnCount();
+		if (isKingBase == false && resolveWildcardWidths(config, owners, widths, md) == false) {
+			return null;
+		}
+
 		int known = 0, wildcard = -1;
 		for (int i = 0; i < widths.size(); i++) {
 			int width = widths.get(i);
@@ -1083,6 +1094,81 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 		}
 
 		return result;
+	}
+
+	/** Whether the main table and SQL JOIN tables contain the same real table more than once. */
+	private boolean isSameTableJoined(SQLConfig<T, M, L> config) {
+		List<Join<T, M, L>> joinList = config.getJoinList();
+		if (joinList == null || joinList.isEmpty()) {
+			return false;
+		}
+
+		Set<String> tables = new HashSet<>();
+		tables.add(String.valueOf(config.gainSQLTable()).toLowerCase());
+		for (Join<T, M, L> join : joinList) {
+			SQLConfig<T, M, L> cfg = join == null || join.isAppJoin() ? null : join.getJoinConfig();
+			if (cfg != null && tables.add(String.valueOf(cfg.gainSQLTable()).toLowerCase()) == false) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** Replace the width -1 of every table without @column when there are several of them.
+	 * All of the same real table have the same columns, so they share the columns JDBC reports for it equally.
+	 * @return false if the widths can not be determined
+	 */
+	private boolean resolveWildcardWidths(SQLConfig<T, M, L> config, List<Join<T, M, L>> owners
+			, List<Integer> widths, ResultSetMetaData md) throws SQLException {
+		if (Collections.frequency(widths, -1) <= 1) {
+			return true;
+		}
+
+		String[] tables = new String[owners.size()];
+		Map<String, String> aliasTableMap = new HashMap<>();
+		for (int i = 0; i < tables.length; i++) {
+			Join<T, M, L> join = owners.get(i);
+			SQLConfig<T, M, L> cfg = join == null ? config : join.getJoinConfig();
+			if (cfg == null) {
+				return false;
+			}
+
+			tables[i] = String.valueOf(cfg.gainSQLTable()).toLowerCase();
+			aliasTableMap.put(String.valueOf(cfg.gainSQLAlias()).toLowerCase(), tables[i]);
+		}
+
+		Map<String, Integer> rests = new HashMap<>();  // columns not listed in any @column
+		for (int i = 1; i <= md.getColumnCount(); i++) {
+			String table = String.valueOf(md.getTableName(i)).toLowerCase();
+			// LEFT/RIGHT JOIN ( SELECT * FROM Comment ) AS Comment__a returns Comment__a instead of Comment
+			rests.merge(aliasTableMap.getOrDefault(table, table), 1, Integer::sum);
+		}
+
+		Map<String, Integer> wildcards = new HashMap<>();
+		for (int i = 0; i < tables.length; i++) {
+			int width = widths.get(i);
+			if (width == -1) {
+				wildcards.merge(tables[i], 1, Integer::sum);
+			}
+			else {
+				rests.merge(tables[i], - width, Integer::sum);
+			}
+		}
+
+		for (int i = 0; i < tables.length; i++) {
+			if (widths.get(i) == -1) {
+				int rest = rests.getOrDefault(tables[i], 0);
+				int count = wildcards.get(tables[i]);
+				if (rest <= 0 || rest % count != 0) {
+					return false;
+				}
+
+				widths.set(i, rest / count);
+			}
+		}
+
+		return true;
 	}
 
 	private int projectionWidth(SQLConfig<T, M, L> config) {
