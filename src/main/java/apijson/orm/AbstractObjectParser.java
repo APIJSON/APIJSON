@@ -995,9 +995,31 @@ public abstract class AbstractObjectParser<T, M extends Map<String, Object>, L e
 		}
 		sqlConfig.setCount(sqlConfig.getCount() <= 0 ? count : sqlConfig.getCount()).setPage(page).setPosition(position);
 
+		// issue #903：SQL JOIN 的副表在主表查询前已校验角色并加上 userId = visitorId 等条件，这行没关联到副表数据就无需再校验，
+		// 否则引用赋值得到的主表字段值（例如 Comment.userId）会被当成要访问的数据而误报没有权限。有数据则仍然校验。
+		if (isEmptyJoinRow(getCache())) {
+			return this;
+		}
+
 		parser.onVerifyRole(sqlConfig);
 
 		return this;
+	}
+
+	/**SQL JOIN 主表查询结果中，副表对应的这一行是否没有数据
+	 * @param row 副表数据，null 表示不是来自 SQL JOIN
+	 */
+	private boolean isEmptyJoinRow(M row) {
+		if (row == null) {
+			return false;
+		}
+
+		for (Object value : row.values()) {
+			if (value != null) {  // AbstractSQLExecutor.ENABLE_OUTPUT_NULL_COLUMN = true 时会有值为 null 的字段
+				return false;
+			}
+		}
+		return true;
 	}
 
 
