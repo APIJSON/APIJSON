@@ -1,5 +1,6 @@
 package apijson;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 
 import org.junit.Test;
@@ -36,5 +37,19 @@ public class StringUtilTest {
 		assertEquals("0.00", StringUtil.getPrice(""));
 		assertEquals("0.00", StringUtil.getPrice("."));
 		assertEquals("￥12.00", StringUtil.getPrice("12", StringUtil.PRICE_FORMAT_PREFIX));
+	}
+
+	@Test
+	public void splitTreatsSeparatorAsLiteral() {
+		assertArrayEquals(new String[]{"a", "b"}, StringUtil.split("a.b", "."));
+		assertArrayEquals(new String[]{"a", "b"}, StringUtil.split("a|b", "|"));
+		assertArrayEquals(new String[]{"a", "b"}, StringUtil.split("a$b", "$"));
+		assertArrayEquals(new String[]{"a", "b", "c"}, StringUtil.split("a,b,c", ","));
+	}
+
+	@Test
+	public void formatDotAndDollarRemoveDivider() {
+		assertEquals("aBCdEfg", JSONResponse.formatDot("A.b.cd.Efg"));
+		assertEquals("aBCdEfg", JSONResponse.formatDollar("A$b$cd$Efg"));
 	}
 }

@@ -1018,7 +1018,7 @@ public class StringUtil {
 				s = s.substring(0, s.length() - split.length());
 			}
 		}
-		return s.contains(split) ? s.split(split) : new String[]{s};
+		return s.contains(split) ? s.split(Pattern.quote(split)) : new String[]{s};
 	}
 
 	/**
