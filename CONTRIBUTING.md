@@ -182,7 +182,7 @@ https://git-scm.com/book/zh/v2/GitHub-%E5%AF%B9%E9%A1%B9%E7%9B%AE%E5%81%9A%E5%87
 
 #### 对于贡献者
 
-在提 Issue 前请确保满足一下条件：
+在提 Issue 前请确保满足以下条件：
 
 - 必须是一个 Bug 或者功能新增。
 - 必须是 APIJSON 相关问题。
