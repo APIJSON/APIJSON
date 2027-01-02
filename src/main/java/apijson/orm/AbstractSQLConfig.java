@@ -5315,14 +5315,14 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 	 * @return key LIKE 'value'
 	 */
 	public String gainLikeString(@NotNull String key, @NotNull String column, String value) {
-		String k = key.substring(0, key.length() - 1);
-		char r = k.charAt(k.length() - 1);
+		String k = key.isEmpty() ? "" : key.substring(0, key.length() - 1);
+		char r = k.isEmpty() ? 0 : k.charAt(k.length() - 1);
 
 		char l;
 		if (r == '%' || r == '_' || r == '?') {
 			k = k.substring(0, k.length() - 1);
 
-			l = k.charAt(k.length() - 1);
+			l = k.isEmpty() ? 0 : k.charAt(k.length() - 1);
 			if (l == '%' || l == '_' || l == '?') {
 				if (l == r) {
 					throw new IllegalArgumentException(key + ":value 中字符 "
@@ -5331,7 +5331,7 @@ public abstract class AbstractSQLConfig<T, M extends Map<String, Object>, L exte
 
 				k = k.substring(0, k.length() - 1);
 			}
-			else if (l > 0 && StringUtil.isName(String.valueOf(l))) {
+			else {
 				l = r;
 			}
 
