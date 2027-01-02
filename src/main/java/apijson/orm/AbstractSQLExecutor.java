@@ -641,6 +641,8 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 								if (size > 0) {
 									String idKey = viceConfig.getIdKey();
 									String tblKey = config.gainTableKey();
+									SQLConfig<T, M, L> joinConfig = curJoin.getJoinConfig();
+									boolean isConflict = false;
 									for (int j = size - 1; j >= 0; j--) {
 										On on = onList.get(j);
 										String ok = on == null ? null : on.getOriginKey();
@@ -655,8 +657,15 @@ public abstract class AbstractSQLExecutor<T, M extends Map<String, Object>, L ex
 										Object v = target == null ? null : target.get(on.getTargetKey());
 										hasPK = hasPK || (k.equals(idKey) && v != null);
 
+										// 副表自身已有同字段条件，例如 OWNER 角色的 id = visitorId，会被下面的 putWhere 覆盖
+										Object cv = v == null || joinConfig == null ? null : joinConfig.getWhere(k, true);
+										isConflict = isConflict || (cv != null && cv.toString().equals(v.toString()) == false);
+
 										viceConfig.putWhere(k, v, true);
 									}
+
+									// 没关联到数据可能只是因为副表自身条件，不能缓存为 id = v 的查询结果，否则同一请求内其它相同 SQL 会查不到数据
+									hasPK = hasPK && isConflict == false;
 								}
 							}
 
