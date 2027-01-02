@@ -8,6 +8,7 @@ package apijson;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static apijson.StringUtil.PATTERN_ALPHA_BIG;
@@ -264,7 +265,7 @@ public interface JSONRequest<M extends Map<String, Object>, L extends List<Objec
 				name.append(divider);
 			}
 			if (upper != null) {
-				s = upper ? s.toUpperCase() : s.toLowerCase();
+				s = upper ? s.toUpperCase(Locale.ROOT) : s.toLowerCase(Locale.ROOT);
 			}
 			name.append(s);
 		}
